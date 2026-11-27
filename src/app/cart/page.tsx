@@ -111,8 +111,12 @@ export default function CartPage() {
     process.env.NEXT_PUBLIC_MASARAFI_ENABLED === "true" || user?.email === ADMIN_EMAIL;
   const mobicashVisible =
     process.env.NEXT_PUBLIC_MOBICASH_ENABLED === "true" || user?.email === ADMIN_EMAIL;
+  // معاملات مخفية مؤقتاً: إشعار التأكيد من معاملات لا يصل (2026-11-27) — للأدمن فقط حتى الإصلاح.
+  const moamalatVisible =
+    process.env.NEXT_PUBLIC_MOAMALAT_ENABLED === "true" || user?.email === ADMIN_EMAIL;
   const visibleMethods = PAYMENT_METHODS.filter(pm =>
-    pm.id === "yusor" ? yusorVisible
+    pm.id === "moamalat" ? moamalatVisible
+      : pm.id === "yusor" ? yusorVisible
       : pm.id === "masarafi" ? masarafiVisible
       : pm.id === "mobicash" ? mobicashVisible : true);
 
