@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSale } from "@/hooks/useSale";
 import OldPrice from "@/components/sale/OldPrice";
 import { fmtLibyaTime, fmtCountdown } from "@/lib/sale";
@@ -569,7 +570,7 @@ export default function CartPage() {
       {/* ════════════════════════════════════════════════════
           CHECKOUT MODAL
           ════════════════════════════════════════════════════ */}
-      {step && (
+      {step && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[70] flex items-end md:items-center justify-center p-0 md:p-4"
           onClick={(e) => { if (e.target === e.currentTarget && !ordering) closeModal(); }}>
           <div className="bg-white rounded-3xl md:rounded-3xl rounded-b-none w-full md:w-[400px] max-h-[92vh] overflow-y-auto shadow-[0_24px_60px_rgba(0,0,0,0.35)]" dir={rtl ? "rtl" : "ltr"}
@@ -1005,7 +1006,7 @@ export default function CartPage() {
             )}
           </div>
         </div>
-      )}
+      , document.body)}
     </div>
   );
 }

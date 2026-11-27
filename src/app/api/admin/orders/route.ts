@@ -3,14 +3,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { notifyUser, NOTICES } from "@/lib/notify";
 import { expireStaleOrders } from "@/lib/orderExpiry";
 
-async function requireAdmin(req: NextRequest) {
+async function requireAdmin(req: NextRequest, roles: string[] = ["admin"]) {
   const auth = req.headers.get("authorization");
   if (!auth?.startsWith("Bearer ")) return null;
   const { data: { user } } = await supabaseAdmin.auth.getUser(auth.slice(7));
   if (!user) return null;
   const { data: profile } = await supabaseAdmin
     .from("profiles").select("role").eq("id", user.id).single();
-  return profile?.role === "admin" ? user : null;
+  return roles.includes(String(profile?.role)) ? user : null;
 }
 
 // Payment states an admin may set on a store order. "awaiting_verification"
@@ -21,9 +21,25 @@ async function requireAdmin(req: NextRequest) {
 const PAYMENT_STATES = ["pending", "awaiting_verification", "paid", "failed", "refunded"];
 const STORE_STATES = ["pending", "processing", "shipped", "delivered", "cancelled", "rejected"];
 
+// GET — every store order (service role). The browser client can't list them: the
+// store_orders admin RLS policy checks a JWT claim Supabase never sets, so an admin's
+// browser only ever saw the admin's own orders.
+export async function GET(req: NextRequest) {
+  const admin = await requireAdmin(req, ["admin", "employee"]);
+  if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const { data, error } = await supabaseAdmin
+    .from("store_orders")
+    .select("*, profiles(full_name, phone, email)")
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(1000);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json(data || []);
+}
+
 // POST — run the 48 h auto-cancel now (the admin orders screen calls it on open).
 export async function POST(req: NextRequest) {
-  const admin = await requireAdmin(req);
+  const admin = await requireAdmin(req, ["admin", "employee"]);
   if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const cancelled = await expireStaleOrders().catch(() => 0);
   return NextResponse.json({ ok: true, cancelled });

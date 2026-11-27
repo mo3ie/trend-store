@@ -358,15 +358,17 @@ export default function AdminOrders() {
   async function fetchStore() {
     setStoreLoading(true);
     // cancel orders untouched for 48 h before listing (never blocks the list)
+    const { data: { session } } = await supabase.auth.getSession();
+    const auth = { Authorization: `Bearer ${session?.access_token}` };
+    try { await fetch("/api/admin/orders", { method: "POST", headers: auth }); } catch { /* ignore */ }
+    // all customers' orders come from the server (service role), not the browser client
+    let list: StoreOrder[] = [];
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) await fetch("/api/admin/orders", { method: "POST", headers: { Authorization: `Bearer ${session.access_token}` } });
+      const r = await fetch("/api/admin/orders", { headers: auth, cache: "no-store" });
+      const d = await r.json();
+      if (Array.isArray(d)) list = d;
     } catch { /* ignore */ }
-    const { data } = await supabase
-      .from("store_orders")
-      .select("*, profiles(full_name, phone, email)")
-      .order("created_at", { ascending: false });
-    setStoreOrders(data || []);
+    setStoreOrders(list);
     setStoreLoading(false);
   }
 
