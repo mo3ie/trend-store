@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { useCart } from "@/hooks/useCart";
 import { useLang } from "@/hooks/useLang";
 import LangToggle from "@/components/LangToggle";
+import GoogleSignIn from "@/components/GoogleSignIn";
 
 function GoogleIcon() {
   return (
@@ -142,10 +143,18 @@ export default function LoginPage() {
           </div>
 
           {/* Google Button */}
+          <div className="mb-4">
+          <GoogleSignIn
+            lang={rtl ? "ar" : "en"}
+            fallback={handleGoogle}
+            onBusy={setGoogleLoading}
+            onError={() => setError(t("تعذّر الدخول بحساب جوجل، حاول مرة أخرى", "Google sign-in failed, please try again"))}
+            onSignedIn={afterLogin}
+          >
           <button
-            onClick={handleGoogle}
+            type="button"
             disabled={googleLoading}
-            className="w-full flex items-center justify-center gap-3 py-3 rounded-xl border border-[var(--border)] bg-white/5 hover:bg-white/10 text-[var(--text)] font-medium text-sm transition-all hover:border-white/20 mb-4 disabled:opacity-50"
+            className="w-full flex items-center justify-center gap-3 py-3 rounded-xl border border-[var(--border)] bg-white/5 hover:bg-white/10 text-[var(--text)] font-medium text-sm transition-all hover:border-white/20 disabled:opacity-50"
           >
             {googleLoading ? (
               <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
@@ -154,6 +163,8 @@ export default function LoginPage() {
             )}
             {t("المتابعة بحساب جوجل", "Continue with Google")}
           </button>
+          </GoogleSignIn>
+          </div>
 
           {/* Divider */}
           <div className="flex items-center gap-3 mb-4">
