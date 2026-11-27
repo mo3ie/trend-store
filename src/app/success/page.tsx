@@ -47,10 +47,22 @@ function SuccessContent() {
 
         {/* Title */}
         <div>
-          <h1 className="text-3xl font-black text-[var(--text)] mb-2">{t("تم الطلب بنجاح! 🎉", "Order placed successfully! 🎉")}</h1>
-          <p className="text-[var(--muted)] text-sm leading-relaxed">
-            {t("شكراً لك! تم استلام طلبك وسنتواصل معك قريباً لتأكيد التسليم.", "Thank you! We've received your order and will contact you soon to confirm delivery.")}
-          </p>
+          {via === "moamalat" ? (
+            <>
+              {/* The gateway's browser return is not proof of payment — say so honestly. */}
+              <h1 className="text-3xl font-black text-[var(--text)] mb-2">{t("تم تسجيل طلبك", "Your order is registered")}</h1>
+              <p className="text-[var(--muted)] text-sm leading-relaxed">
+                {t("الدفع قيد التحقق — نتأكد من وصول المبلغ من معاملات قبل تجهيز الطلب، وإذا لم يصل نتواصل معك.", "Payment is being verified — we confirm the amount arrived from Moamalat before preparing the order, and contact you if it didn't.")}
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className="text-3xl font-black text-[var(--text)] mb-2">{t("تم الطلب بنجاح! 🎉", "Order placed successfully! 🎉")}</h1>
+              <p className="text-[var(--muted)] text-sm leading-relaxed">
+                {t("شكراً لك! تم استلام طلبك وسنتواصل معك قريباً لتأكيد التسليم.", "Thank you! We've received your order and will contact you soon to confirm delivery.")}
+              </p>
+            </>
+          )}
         </div>
 
         {/* Order ID */}
