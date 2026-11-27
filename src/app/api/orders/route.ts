@@ -4,6 +4,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse, after } from "next/server";
 import { expireStaleOrders } from "@/lib/orderExpiry";
 import { notifyUser, NOTICES } from "@/lib/notify";
+import { normalizeLyPhone } from "@/lib/phone";
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -47,6 +48,11 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { items, address, note, notes, address_text, payment_method, delivery_method, pickup_branch } = body;
+    // contact phone is mandatory for every order
+    const phone = normalizeLyPhone(body.phone);
+    if (!phone) {
+      return NextResponse.json({ error: body.phone ? "رقم الهاتف غير صحيح — مثال: 0912345678" : "يرجى إدخال رقم هاتف للتواصل معك" }, { status: 400 });
+    }
     const pickup = delivery_method === "pickup";
 
     if (!Array.isArray(items) || !items.length || items.length > 100) {
@@ -145,6 +151,7 @@ export async function POST(req: NextRequest) {
       total,
       delivery_method: pickup ? "pickup" : "delivery",
       pickup_branch: branchName,
+      phone,
       address_text: pickup ? pickupText : (address_text || address || null),
       notes: notes || note || null,
       payment_method: payment_method || null,
@@ -153,6 +160,8 @@ export async function POST(req: NextRequest) {
     }).select().single();
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    // keep it on the profile too if the customer had none
+    await supabaseAdmin.from("profiles").update({ phone }).eq("id", user.id).or("phone.is.null,phone.eq.");
     await notifyUser(user.id, NOTICES.orderPlaced(String(data.id), total));
     // housekeeping after the response: cancel orders left untouched for 48 h
     after(() => expireStaleOrders().catch(() => 0));

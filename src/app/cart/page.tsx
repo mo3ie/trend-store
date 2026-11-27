@@ -8,12 +8,14 @@ import { fmtLibyaTime, fmtCountdown } from "@/lib/sale";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight, ShoppingCart, User, Package,
-  Trash2, Plus, Minus, ShoppingBag, MapPin, CreditCard, X, Store, Truck,
+  Trash2, Plus, Minus, ShoppingBag, MapPin, CreditCard, X, Store, Truck, Phone,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 const MapPicker = dynamic(() => import("@/components/MapPicker"), { ssr: false });
 import NotificationBell from "@/components/NotificationBell";
 import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/lib/supabaseClient";
+import { normalizeLyPhone } from "@/lib/phone";
 import { useCart } from "@/hooks/useCart";
 import { useLang } from "@/hooks/useLang";
 import LangToggle from "@/components/LangToggle";
@@ -101,6 +103,8 @@ export default function CartPage() {
   const [fulfil,        setFulfil]        = useState<"delivery" | "pickup">("delivery");
   const [branches,      setBranches]      = useState<{ name: string; addrAr?: string; addrEn?: string; phone?: string }[]>([]);
   const [pickupBranch,  setPickupBranch]  = useState("");
+  // Contact phone — REQUIRED for every order (prefilled from the profile when known).
+  const [contactPhone,  setContactPhone]  = useState("");
 
   // while the checkout sheet is open, floating cards (push prompt, robot) stay out of its way
   useEffect(() => {
@@ -115,6 +119,12 @@ export default function CartPage() {
       if (list.length) setPickupBranch(list[0].name);
     }).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    supabase.from("profiles").select("phone").eq("id", user.id).maybeSingle()
+      .then(({ data }) => { if (data?.phone) setContactPhone(p => p || String(data.phone)); });
+  }, [user]);
 
   useEffect(() => {
     if (user) {
@@ -154,6 +164,8 @@ export default function CartPage() {
   }
 
   async function submitAddress() {
+    if (!contactPhone.trim()) { setPayError(t("يرجى إدخال رقم هاتف للتواصل معك", "Please enter a phone number so we can contact you")); return; }
+    if (!normalizeLyPhone(contactPhone)) { setPayError(t("رقم الهاتف غير صحيح — مثال: 0912345678", "Invalid phone number — e.g. 0912345678")); return; }
     if (fulfil === "pickup") {
       if (branches.length && !pickupBranch) { setPayError(t("اختر الفرع اللي تبي تستلم منه", "Choose the branch to pick up from")); return; }
       setPayError("");
@@ -177,6 +189,7 @@ export default function CartPage() {
         address_text: fulfil === "pickup" ? null : chosenAddress,
         delivery_method: fulfil,
         pickup_branch: fulfil === "pickup" ? pickupBranch || null : null,
+        phone: normalizeLyPhone(contactPhone) || contactPhone.trim(),
         payment_method: paymentMethod,
       }),
     });
@@ -694,6 +707,24 @@ export default function CartPage() {
                     )}
                   </div>
                 )}
+
+                {/* Contact phone — required */}
+                <div className="mt-4">
+                  <label className="block text-sm font-bold text-gray-800 mb-1.5">
+                    {t("رقم الهاتف للتواصل", "Contact phone")} <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Phone size={16} className="absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--muted)] pointer-events-none" />
+                    <input
+                      type="tel" inputMode="tel" autoComplete="tel" dir="ltr" required
+                      value={contactPhone}
+                      onChange={e => { setContactPhone(e.target.value); if (payError) setPayError(""); }}
+                      placeholder="09X XXX XXXX"
+                      className="w-full ps-10 pe-4 py-3 rounded-xl bg-gray-50 border border-gray-200 text-gray-900 text-sm text-start focus:outline-none focus:border-purple-400 transition-all placeholder:text-[var(--muted)]"
+                    />
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">{t("نتواصل معاك عليه بخصوص الطلب", "We'll call you on it about the order")}</p>
+                </div>
 
                 {payError && <p className="text-red-500 text-sm mt-3">⚠️ {payError}</p>}
 

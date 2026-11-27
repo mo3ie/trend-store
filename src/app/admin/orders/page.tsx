@@ -24,6 +24,7 @@ type StoreOrder = {
   payment_status?: string;
   delivery_method?: string;
   pickup_branch?: string | null;
+  phone?: string | null;
   products?: Product[];
   user_id?: string;
   profiles?: { full_name?: string; phone?: string; email?: string };
@@ -168,8 +169,8 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
             <div className="bg-[var(--input)] rounded-2xl p-4 space-y-1">
               <p className="text-[var(--muted-2)] text-xs mb-2">بيانات الزبون</p>
               <p className="font-bold text-[var(--text)]">{order.profiles?.full_name || "—"}</p>
-              {order.profiles?.phone && (
-                <p className="text-[var(--muted)] text-sm flex items-center gap-1.5"><Phone size={12} />{order.profiles.phone}</p>
+              {(order.phone || order.profiles?.phone) && (
+                <a href={`tel:${order.phone || order.profiles?.phone}`} dir="ltr" className="text-[var(--muted)] text-sm flex items-center gap-1.5 hover:text-purple-400"><Phone size={12} />{order.phone || order.profiles?.phone}</a>
               )}
               {order.profiles?.email && (
                 <p className="text-[var(--muted)] text-sm flex items-center gap-1.5"><Mail size={12} />{order.profiles.email}</p>
@@ -339,6 +340,7 @@ export default function AdminOrders() {
     if (storeSearch) r = r.filter(o =>
       o.profiles?.full_name?.toLowerCase().includes(storeSearch.toLowerCase()) ||
       o.profiles?.phone?.includes(storeSearch) ||
+      o.phone?.includes(storeSearch) ||
       o.id.toLowerCase().includes(storeSearch.toLowerCase())
     );
     setStoreFiltered(r);
@@ -499,7 +501,7 @@ export default function AdminOrders() {
                       >
                         <td className="px-5 py-3.5 text-[var(--muted)] font-mono text-xs">#{order.id.slice(0, 8).toUpperCase()}</td>
                         <td className="px-5 py-3.5 text-[var(--text)] font-medium">{order.profiles?.full_name || "—"}</td>
-                        <td className="px-5 py-3.5 text-[var(--muted)] text-xs">{order.profiles?.phone || "—"}</td>
+                        <td className="px-5 py-3.5 text-[var(--muted)] text-xs" dir="ltr">{order.phone || order.profiles?.phone || "—"}</td>
                         <td className="px-5 py-3.5 text-purple-400 font-semibold">{order.total ? `${order.total.toLocaleString()} د.ل` : "—"}</td>
                         <td className="px-5 py-3.5 text-[var(--muted)] text-xs">{fmtDate(order.created_at)}</td>
                         <td className="px-5 py-3.5">
