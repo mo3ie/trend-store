@@ -5,6 +5,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { expireStaleOrders } from "@/lib/orderExpiry";
 import { notifyUser, NOTICES } from "@/lib/notify";
 import { normalizeLyPhone } from "@/lib/phone";
+import { unreadCounts } from "@/lib/orderChat";
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -37,7 +38,9 @@ export async function GET(req: NextRequest) {
     .order("created_at", { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data);
+  // unread store messages per order (chat badge)
+  const unread = await unreadCounts((data || []).map((o) => String(o.id)), "customer").catch(() => ({} as Record<string, number>));
+  return NextResponse.json((data || []).map((o) => ({ ...o, unread: unread[String(o.id)] || 0 })));
 }
 
 export async function POST(req: NextRequest) {

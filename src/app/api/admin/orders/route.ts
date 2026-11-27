@@ -2,6 +2,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { NextRequest, NextResponse } from "next/server";
 import { notifyUser, NOTICES } from "@/lib/notify";
 import { expireStaleOrders } from "@/lib/orderExpiry";
+import { unreadCounts } from "@/lib/orderChat";
 
 async function requireAdmin(req: NextRequest, roles: string[] = ["admin"]) {
   const auth = req.headers.get("authorization");
@@ -34,7 +35,9 @@ export async function GET(req: NextRequest) {
     .order("created_at", { ascending: false })
     .limit(1000);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data || []);
+  // unread customer messages per order (chat badge)
+  const unread = await unreadCounts((data || []).map((o) => String(o.id)), "admin").catch(() => ({} as Record<string, number>));
+  return NextResponse.json((data || []).map((o) => ({ ...o, unread: unread[String(o.id)] || 0 })));
 }
 
 // POST — run the 48 h auto-cancel now (the admin orders screen calls it on open).

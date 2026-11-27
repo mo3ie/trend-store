@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Search, X, Package, Phone, Mail, MapPin, Calendar, CreditCard, Eye, ChevronDown, ShoppingCart, Printer, ExternalLink } from "lucide-react";
+import { Search, X, Package, Phone, Mail, MapPin, Calendar, CreditCard, Eye, ChevronDown, ShoppingCart, Printer, ExternalLink, MessageCircle } from "lucide-react";
+import OrderChat from "@/components/OrderChat";
 import { supabase } from "@/lib/supabaseClient";
 
 type Product = {
@@ -25,6 +26,7 @@ type StoreOrder = {
   delivery_method?: string;
   pickup_branch?: string | null;
   phone?: string | null;
+  unread?: number;
   products?: Product[];
   user_id?: string;
   profiles?: { full_name?: string; phone?: string; email?: string };
@@ -92,7 +94,7 @@ function fmtDate(iso?: string) {
     d.toLocaleTimeString("ar-LY", { hour: "2-digit", minute: "2-digit" });
 }
 
-function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: { order: StoreOrder; onClose: () => void; onStatusChange: (id: string, s: string) => void; onPaymentChange: (id: string, p: string) => void }) {
+function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange, onChat }: { order: StoreOrder; onClose: () => void; onStatusChange: (id: string, s: string) => void; onPaymentChange: (id: string, p: string) => void; onChat: () => void }) {
   const [status, setStatus] = useState(order.status);
   const [saving, setSaving] = useState(false);
   const [payBusy, setPayBusy] = useState(false);
@@ -150,6 +152,13 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
             <p className="text-[var(--muted-2)] text-xs mt-0.5 font-mono">#{order.id.slice(0, 8).toUpperCase()}</p>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              onClick={onChat}
+              className="relative flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-300 hover:bg-purple-500/25 text-sm font-bold transition-all"
+            >
+              <MessageCircle size={14} /> مراسلة الزبون
+              {!!order.unread && <span className="absolute -top-1.5 -start-1.5 min-w-5 h-5 px-1 rounded-full bg-rose-500 text-white text-[11px] font-black flex items-center justify-center">{order.unread}</span>}
+            </button>
             <button
               onClick={() => window.print()}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 border border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)] text-sm transition-all"
@@ -323,6 +332,7 @@ export default function AdminOrders() {
   const [storeSearch, setStoreSearch] = useState("");
   const [storeStatus, setStoreStatus] = useState("الكل");
   const [selectedOrder, setSelectedOrder] = useState<StoreOrder | null>(null);
+  const [chatOrder, setChatOrder] = useState<StoreOrder | null>(null);
 
   // Shein orders
   const [sheinOrders, setSheinOrders] = useState<SheinOrder[]>([]);
@@ -372,6 +382,18 @@ export default function AdminOrders() {
     } catch { /* ignore */ }
     setStoreOrders(list);
     setStoreLoading(false);
+    // opened from a "customer replied" notification: /admin/orders?chat=<id>
+    try {
+      const cid = new URLSearchParams(window.location.search).get("chat");
+      const hit = cid && list.find((o) => o.id === cid);
+      if (hit) openChat(hit);
+    } catch { /* ignore */ }
+  }
+
+  function openChat(o: StoreOrder) {
+    setChatOrder(o);
+    setStoreOrders((prev) => prev.map((x) => (x.id === o.id ? { ...x, unread: 0 } : x)));
+    setSelectedOrder((s) => (s && s.id === o.id ? { ...s, unread: 0 } : s));
   }
 
   async function fetchShein() {
@@ -511,6 +533,9 @@ export default function AdminOrders() {
                           {order.delivery_method === "pickup" && (
                             <span className="ms-1.5 px-2 py-1 rounded-full text-[11px] font-bold border bg-amber-500/15 text-amber-300 border-amber-500/30 whitespace-nowrap">🏪 {order.pickup_branch || "استلام"}</span>
                           )}
+                          {!!order.unread && (
+                            <span className="ms-1.5 px-2 py-1 rounded-full text-[11px] font-black border bg-rose-500/20 text-rose-300 border-rose-500/40 whitespace-nowrap">💬 {order.unread} جديدة</span>
+                          )}
                         </td>
                         <td className="px-5 py-3.5">
                           <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${payColors[order.payment_status || "pending"] || payColors.pending}`}>
@@ -523,6 +548,13 @@ export default function AdminOrders() {
                             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 hover:bg-purple-500/20 transition-all text-xs"
                           >
                             <Eye size={12} /> عرض
+                          </button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); openChat(order); }}
+                            title="مراسلة الزبون"
+                            className="mt-1.5 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-300 hover:bg-blue-500/20 transition-all text-xs"
+                          >
+                            <MessageCircle size={12} /> مراسلة
                           </button>
                         </td>
                       </tr>
@@ -640,6 +672,17 @@ export default function AdminOrders() {
           onClose={() => setSelectedOrder(null)}
           onStatusChange={handleStoreStatusChange}
           onPaymentChange={handleStorePaymentChange}
+          onChat={() => openChat(selectedOrder)}
+        />
+      )}
+
+      {/* Chat with the customer about one order */}
+      {chatOrder && (
+        <OrderChat
+          orderId={chatOrder.id}
+          side="admin"
+          title={`مراسلة ${chatOrder.profiles?.full_name || "الزبون"}`}
+          onClose={() => setChatOrder(null)}
         />
       )}
     </div>
