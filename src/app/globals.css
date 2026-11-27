@@ -1492,3 +1492,6 @@ html.light .sbx-drop{background:rgba(255,255,255,.97);color:#18232c}
 .pc-on:disabled{opacity:.6}
 .pc-later{background:transparent;color:var(--muted);border:1px solid var(--border,rgba(255,255,255,.2)) !important}
 .pushcard-x{position:absolute;top:8px;inset-inline-start:8px;background:none;border:0;color:var(--muted);cursor:pointer;padding:4px}
+
+/* checkout sheet open: keep floating cards off the sheet's buttons */
+body.sheet-open .pushcard, body.sheet-open .holo { display: none !important; }

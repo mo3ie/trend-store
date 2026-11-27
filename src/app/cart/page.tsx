@@ -102,6 +102,12 @@ export default function CartPage() {
   const [branches,      setBranches]      = useState<{ name: string; addrAr?: string; addrEn?: string; phone?: string }[]>([]);
   const [pickupBranch,  setPickupBranch]  = useState("");
 
+  // while the checkout sheet is open, floating cards (push prompt, robot) stay out of its way
+  useEffect(() => {
+    document.body.classList.toggle("sheet-open", !!step);
+    return () => document.body.classList.remove("sheet-open");
+  }, [step]);
+
   useEffect(() => {
     fetch("/api/site-settings").then(r => r.json()).then(d => {
       const list = Array.isArray(d?.branches) ? d.branches.filter((b: { name?: string }) => b?.name) : [];
@@ -573,7 +579,7 @@ export default function CartPage() {
       {step && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[70] flex items-end md:items-center justify-center p-0 md:p-4"
           onClick={(e) => { if (e.target === e.currentTarget && !ordering) closeModal(); }}>
-          <div className="bg-white rounded-3xl md:rounded-3xl rounded-b-none w-full md:w-[400px] max-h-[92vh] overflow-y-auto shadow-[0_24px_60px_rgba(0,0,0,0.35)]" dir={rtl ? "rtl" : "ltr"}
+          <div className="bg-white rounded-3xl md:rounded-3xl rounded-b-none w-full md:w-[400px] max-h-[92vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] shadow-[0_24px_60px_rgba(0,0,0,0.35)]" dir={rtl ? "rtl" : "ltr"}
             style={{ animation: "slideUp 0.25s cubic-bezier(0.22,1,0.36,1)" }}>
             <style>{`@keyframes slideUp { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }`}</style>
 
@@ -619,7 +625,7 @@ export default function CartPage() {
                           <Store size={18} className={`shrink-0 mt-0.5 ${on ? "text-purple-600" : "text-[var(--muted)]"}`} />
                           <div className="flex-1 min-w-0">
                             <p className={`font-bold text-sm ${on ? "text-purple-700" : "text-gray-800"}`}>{t("فرع", "Branch")} {b.name}</p>
-                            {(rtl ? b.addrAr : b.addrEn || b.addrAr) && <p className="text-[var(--muted-2)] text-xs mt-0.5 leading-relaxed">{rtl ? b.addrAr : b.addrEn || b.addrAr}</p>}
+                            {(rtl ? b.addrAr : b.addrEn || b.addrAr) && <p className="text-gray-500 text-xs mt-0.5 leading-relaxed">{rtl ? b.addrAr : b.addrEn || b.addrAr}</p>}
                           </div>
                         </button>
                       );
