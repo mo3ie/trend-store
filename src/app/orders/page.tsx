@@ -24,6 +24,7 @@ const statusConfig: Record<string, { ar: string; en: string; color: string; icon
   shipped:    { ar: "تم الشحن",      en: "Shipped",    color: "text-purple-400 border-purple-500/30 bg-purple-500/10", icon: Truck,       step: 3 },
   delivered:  { ar: "تم التسليم",    en: "Delivered",  color: "text-green-400 border-green-500/30 bg-green-500/10",   icon: CheckCircle, step: 4 },
   cancelled:  { ar: "ملغي",          en: "Cancelled",  color: "text-red-400 border-red-500/30 bg-red-500/10",          icon: XCircle,     step: 0 },
+  rejected:   { ar: "مرفوض",         en: "Not accepted", color: "text-rose-300 border-rose-500/40 bg-rose-500/10",      icon: XCircle,     step: 0 },
 };
 
 const steps = [
@@ -94,7 +95,7 @@ function OrderCard({ order }: { order: Order }) {
   const cfg = statusConfig[order.status] || statusConfig.pending;
   const StatusIcon = cfg.icon;
   const currentStep = cfg.step;
-  const isCancelled = order.status === "cancelled";
+  const isCancelled = order.status === "cancelled" || order.status === "rejected";
   const total = order.total ?? order.price;
   const items = order.products || order.items || [];
 
@@ -137,7 +138,7 @@ function OrderCard({ order }: { order: Order }) {
                 })}
               </div>
             )}
-            {isCancelled && <div className="flex items-center gap-2 text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3"><XCircle size={16} />{t("تم إلغاء هذا الطلب", "This order was cancelled")}</div>}
+            {isCancelled && <div className="flex items-center gap-2 text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3"><XCircle size={16} />{order.status === "rejected" ? t("نعتذر، لم نتمكن من قبول هذا الطلب", "Sorry, we could not accept this order") : t("تم إلغاء هذا الطلب", "This order was cancelled")}</div>}
 
             {items.length > 0 && (
               <div className="space-y-2">

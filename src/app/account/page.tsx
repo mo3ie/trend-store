@@ -43,14 +43,15 @@ const statusColors: Record<string, string> = {
   shipped:    "bg-purple-500/20 text-purple-400 border-purple-500/30",
   delivered:  "bg-green-500/20 text-green-400 border-green-500/30",
   cancelled:  "bg-red-500/20 text-red-400 border-red-500/30",
+  rejected:   "bg-rose-500/20 text-rose-300 border-rose-500/40",
 };
 const statusLabels: Record<string, string> = {
   pending: "قيد الانتظار", processing: "جاري التجهيز",
-  shipped: "تم الشحن", delivered: "تم التسليم", cancelled: "ملغي",
+  shipped: "تم الشحن", delivered: "تم التسليم", cancelled: "ملغي", rejected: "مرفوض",
 };
 const statusLabelsEn: Record<string, string> = {
   pending: "Pending", processing: "Processing",
-  shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled",
+  shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled", rejected: "Not accepted",
 };
 
 const ADDRESS_LABELS = ["المنزل", "العمل", "العائلة", "أخرى"];

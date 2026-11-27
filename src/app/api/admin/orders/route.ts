@@ -1,6 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { NextRequest, NextResponse } from "next/server";
 import { notifyUser, NOTICES } from "@/lib/notify";
+import { expireStaleOrders } from "@/lib/orderExpiry";
 
 async function requireAdmin(req: NextRequest) {
   const auth = req.headers.get("authorization");
@@ -18,6 +19,15 @@ async function requireAdmin(req: NextRequest) {
 // Setting "paid" fires the POS trigger that books the sale — exactly as an
 // electronic payment would.
 const PAYMENT_STATES = ["pending", "awaiting_verification", "paid", "failed", "refunded"];
+const STORE_STATES = ["pending", "processing", "shipped", "delivered", "cancelled", "rejected"];
+
+// POST — run the 48 h auto-cancel now (the admin orders screen calls it on open).
+export async function POST(req: NextRequest) {
+  const admin = await requireAdmin(req);
+  if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const cancelled = await expireStaleOrders().catch(() => 0);
+  return NextResponse.json({ ok: true, cancelled });
+}
 
 // PATCH — update order status and/or payment status (admin only)
 // body: { table: "store" | "shein", id: string, status?: string, payment_status?: string }
@@ -31,6 +41,9 @@ export async function PATCH(req: NextRequest) {
   }
 
   const updates: Record<string, string> = {};
+  if (status && table !== "shein" && !STORE_STATES.includes(status)) {
+    return NextResponse.json({ error: "حالة طلب غير صالحة" }, { status: 400 });
+  }
   if (status) updates.status = status;
   if (payment_status) {
     if (table === "shein" || !PAYMENT_STATES.includes(payment_status)) {

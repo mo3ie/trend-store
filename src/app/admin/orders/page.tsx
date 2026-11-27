@@ -22,6 +22,8 @@ type StoreOrder = {
   notes?: string;
   payment_method?: string;
   payment_status?: string;
+  delivery_method?: string;
+  pickup_branch?: string | null;
   products?: Product[];
   user_id?: string;
   profiles?: { full_name?: string; phone?: string; email?: string };
@@ -45,13 +47,16 @@ const statusColors: Record<string, string> = {
   shipped:    "bg-purple-500/20 text-purple-400 border-purple-500/30",
   delivered:  "bg-green-500/20 text-green-400 border-green-500/30",
   cancelled:  "bg-red-500/20 text-red-400 border-red-500/30",
+  rejected:   "bg-rose-600/20 text-rose-300 border-rose-500/40",
   paid:       "bg-green-500/20 text-green-400 border-green-500/30",
 };
 
 const statusLabels: Record<string, string> = {
-  pending: "انتظار", processing: "تجهيز", shipped: "شحن",
+  pending: "معلّق", processing: "تجهيز", shipped: "شحن",
   delivered: "تسليم", cancelled: "ملغي",
 };
+// Store orders can also be refused (SHEIN orders keep their own app's statuses).
+const storeStatusLabels: Record<string, string> = { ...statusLabels, rejected: "مرفوض" };
 
 const paymentLabels: Record<string, string> = {
   cash_on_delivery: "دفع عند الاستلام",
@@ -76,7 +81,7 @@ const payColors: Record<string, string> = {
 
 const sheinStatuses = ["الكل", "pending", "processing", "shipped", "delivered", "cancelled", "paid"];
 
-const storeStatuses = ["الكل", "pending", "processing", "shipped", "delivered", "cancelled"];
+const storeStatuses = ["الكل", "pending", "processing", "shipped", "delivered", "cancelled", "rejected"];
 
 function fmtDate(iso?: string) {
   if (!iso) return "—";
@@ -106,19 +111,28 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
     if (r.ok) onPaymentChange(order.id, next); else alert("تعذّر تحديث حالة الدفع");
   }
 
-  async function save() {
+  async function save(next = status) {
     setSaving(true);
     const { data: { session } } = await supabase.auth.getSession();
-    await fetch("/api/admin/orders", {
+    const r = await fetch("/api/admin/orders", {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${session?.access_token}`,
       },
-      body: JSON.stringify({ table: "store", id: order.id, status }),
+      body: JSON.stringify({ table: "store", id: order.id, status: next }),
     });
-    onStatusChange(order.id, status);
     setSaving(false);
+    if (!r.ok) { alert("تعذّر تحديث حالة الطلب"); return; }
+    setStatus(next);
+    onStatusChange(order.id, next);
+  }
+
+  // Quick actions for a pending order: cancel or refuse (the customer is notified).
+  async function quick(next: "cancelled" | "rejected") {
+    const msg = next === "cancelled" ? "إلغاء هذا الطلب؟ سيصل الزبون إشعار بالإلغاء." : "رفض هذا الطلب؟ سيصل الزبون إشعار بأن طلبه لم يُقبل.";
+    if (!confirm(msg)) return;
+    await save(next);
   }
 
   return (
@@ -165,6 +179,9 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
               <p className="text-[var(--muted-2)] text-xs mb-2">تفاصيل الطلب</p>
               <p className="text-[var(--muted)] text-sm flex items-center gap-1.5">
                 <Calendar size={12} />{fmtDate(order.created_at)}
+              </p>
+              <p className={`text-sm font-bold ${order.delivery_method === "pickup" ? "text-amber-300" : "text-sky-300"}`}>
+                {order.delivery_method === "pickup" ? `🏪 استلام من المحل${order.pickup_branch ? ` — فرع ${order.pickup_branch}` : ""}` : "🚚 توصيل"}
               </p>
               {order.address_text && (
                 <p className="text-[var(--muted)] text-sm flex items-center gap-1.5">
@@ -254,6 +271,18 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
             </div>
           </div>
 
+          {/* Pending: cancel / refuse in one tap */}
+          {order.status === "pending" && (
+            <div className="bg-[var(--input)] rounded-2xl p-4">
+              <p className="text-[var(--muted-2)] text-xs mb-1">طلب معلّق</p>
+              <p className="text-[var(--muted)] text-xs mb-3 leading-relaxed">يُلغى تلقائياً بعد 48 ساعة من إنشائه إذا لم يتم عليه أي إجراء ولم يُدفع.</p>
+              <div className="flex gap-2 flex-wrap">
+                <button onClick={() => quick("cancelled")} disabled={saving} className="px-4 py-2 rounded-xl bg-red-600/75 text-white text-sm font-bold disabled:opacity-40">إلغاء الطلب</button>
+                <button onClick={() => quick("rejected")} disabled={saving} className="px-4 py-2 rounded-xl border border-rose-500/50 text-rose-300 text-sm font-bold disabled:opacity-40">رفض الطلب</button>
+              </div>
+            </div>
+          )}
+
           {/* Status update */}
           <div className="bg-[var(--input)] rounded-2xl p-4">
             <p className="text-[var(--muted-2)] text-xs mb-3">تغيير حالة الطلب</p>
@@ -264,12 +293,12 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
                 className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--input)] border border-purple-500/30 text-[var(--text)] text-sm focus:outline-none focus:border-purple-500/60 transition-all"
                 style={{ background: "var(--bg)" }}
               >
-                {Object.entries(statusLabels).map(([val, lbl]) => (
+                {Object.entries(storeStatusLabels).map(([val, lbl]) => (
                   <option key={val} value={val}>{lbl}</option>
                 ))}
               </select>
               <button
-                onClick={save}
+                onClick={() => save()}
                 disabled={saving || status === order.status}
                 className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-blue-500 text-white font-bold text-sm hover:opacity-90 transition-opacity disabled:opacity-40"
               >
@@ -328,6 +357,11 @@ export default function AdminOrders() {
 
   async function fetchStore() {
     setStoreLoading(true);
+    // cancel orders untouched for 48 h before listing (never blocks the list)
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session) await fetch("/api/admin/orders", { method: "POST", headers: { Authorization: `Bearer ${session.access_token}` } });
+    } catch { /* ignore */ }
     const { data } = await supabase
       .from("store_orders")
       .select("*, profiles(full_name, phone, email)")
@@ -424,7 +458,10 @@ export default function AdminOrders() {
                       : "bg-[var(--surface)] border border-purple-500/20 text-[var(--muted)] hover:text-[var(--text)]"
                   }`}
                 >
-                  {s === "الكل" ? s : statusLabels[s] || s}
+                  {s === "الكل" ? s : storeStatusLabels[s] || s}
+                  {s === "pending" && storeOrders.some(o => o.status === "pending") && (
+                    <span className="ms-1.5 inline-flex min-w-[18px] h-[18px] px-1 items-center justify-center rounded-full bg-amber-500 text-black text-[10px] font-black">{storeOrders.filter(o => o.status === "pending").length}</span>
+                  )}
                 </button>
               ))}
             </div>
@@ -465,8 +502,11 @@ export default function AdminOrders() {
                         <td className="px-5 py-3.5 text-[var(--muted)] text-xs">{fmtDate(order.created_at)}</td>
                         <td className="px-5 py-3.5">
                           <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${statusColors[order.status] || "bg-gray-500/20 text-[var(--muted)] border-gray-500/30"}`}>
-                            {statusLabels[order.status] || order.status}
+                            {storeStatusLabels[order.status] || order.status}
                           </span>
+                          {order.delivery_method === "pickup" && (
+                            <span className="ms-1.5 px-2 py-1 rounded-full text-[11px] font-bold border bg-amber-500/15 text-amber-300 border-amber-500/30 whitespace-nowrap">🏪 {order.pickup_branch || "استلام"}</span>
+                          )}
                         </td>
                         <td className="px-5 py-3.5">
                           <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${payColors[order.payment_status || "pending"] || payColors.pending}`}>
