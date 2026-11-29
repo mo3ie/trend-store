@@ -16,21 +16,27 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "للمشرف فقط — سجّل الدخول كمشرف ثم افتح الرابط." }, { status: 403 });
   }
 
-  let pageId = req.nextUrl.searchParams.get("pageId") || "";
-  let token: string | null = null;
-  try {
-    const q = supabaseAdmin.from("connected_pages").select("page_id, page_access_token");
-    const { data } = pageId ? await q.eq("page_id", pageId).maybeSingle() : await q.limit(1).maybeSingle();
-    if (data) { pageId = String(data.page_id); token = (data.page_access_token as string) || null; }
-  } catch { /* fall through */ }
-  if (!pageId) return NextResponse.json({ error: "لا توجد صفحة فيسبوك مربوطة." }, { status: 400 });
-  if (!token) token = await getSystemPageToken(pageId);
-  if (!token) return NextResponse.json({ error: "تعذّر الحصول على رمز الصفحة — أعد ربط الصفحة." }, { status: 400 });
+  // Default to the Trend store page (not the first connected page, which is another business).
+  const pageId = req.nextUrl.searchParams.get("pageId") || process.env.MESSENGER_PAGE_ID || "697101800152172";
 
+  let stored: string | null = null;
   try {
-    await setupMessengerProfile(token);
-    return NextResponse.json({ ok: true, pageId, message: "تم إعداد زر «ابدأ» والقائمة والترحيب في مسنجر ✅" });
-  } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 502 });
+    const { data } = await supabaseAdmin.from("connected_pages").select("page_access_token").eq("page_id", pageId).maybeSingle();
+    stored = (data?.page_access_token as string) || null;
+  } catch { /* fall through */ }
+  // Prefer a FRESH token from the system user (works even if the stored one expired),
+  // then fall back to the stored one.
+  const sys = await getSystemPageToken(pageId).catch(() => null);
+
+  const errors: string[] = [];
+  for (const token of [sys, stored].filter(Boolean) as string[]) {
+    try {
+      await setupMessengerProfile(token);
+      return NextResponse.json({ ok: true, pageId, message: "تم إعداد زر «ابدأ» والقائمة والترحيب في مسنجر ✅" });
+    } catch (e) { errors.push((e as Error).message); }
   }
+  return NextResponse.json({
+    error: "رمز صفحة فيسبوك غير صالح — غالباً تغيّر كلمة مرور فيسبوك فأبطل الرموز. أعد ربط صفحة المتجر من إعدادات البوت/الإعلانات ثم جرّب مجدداً.",
+    pageId, detail: errors[0] || null,
+  }, { status: 502 });
 }
