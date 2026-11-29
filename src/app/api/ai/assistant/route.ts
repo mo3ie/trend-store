@@ -93,8 +93,13 @@ export async function POST(req: NextRequest) {
   let list = shortlist(catalog, normalizeBrands(context), 30);
   const range = parsePriceRange(context);
   if (range.min != null || range.max != null) {
+    // Honour a stated device type inside the range (so "هاتف من 1000 لـ 3000" = phones only).
+    const catWord = /هاتف|هواتف|تلفون|موبايل|جوال|phone|ايفون|سامسونج|نوكيا|شاومي|هونر|ريلمي|اوبو/i.test(context) ? "هواتف"
+      : /لابتوب|حاسوب|كمبيوتر|laptop|notebook/i.test(context) ? "لابتوبات"
+      : /بلايستيشن|بلاي ستيشن|سوني|playstation/i.test(context) ? "بلايستيشن"
+      : /سماع|شاحن|اكسسوار|إكسسوار|كفر|جراب|كيبل/i.test(context) ? "إكسسوارات" : null;
     const inRange = catalog
-      .filter((p) => p.inStock && p.price > 0 && (range.min == null || p.price >= range.min) && (range.max == null || p.price <= range.max))
+      .filter((p) => p.inStock && p.price > 0 && (range.min == null || p.price >= range.min) && (range.max == null || p.price <= range.max) && (!catWord || p.category === catWord))
       .sort((a, b) => a.price - b.price).slice(0, 30);
     const seen = new Set(inRange.map((p) => p.id));
     list = [...inRange, ...list.filter((p) => !seen.has(p.id))].slice(0, 30);
