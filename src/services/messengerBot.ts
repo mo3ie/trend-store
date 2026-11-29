@@ -14,7 +14,7 @@ const WORK_HOURS = process.env.STORE_HOURS || "السبت–الخميس: ١٠ �
 const BUY_NOTE = "🔒 ملاحظة: الشراء والدفع يكمل في الموقع فقط (مش هنا) — عشان أمان معلوماتك 🙏";
 
 const SHEIN_RE = /https?:\/\/[^\s"'<>]*(?:shein\.com|onelink[^\s"'<>]*)[^\s"'<>]*|\b\d_[A-Za-z0-9]{6,}\b/i;
-const GREET_RE = /^(ابدأ|البداية|بداية|مرحبا|مرحبًا|اهلا|أهلا|هلا|السلام|هاي|hi|hello|start|menu|القائمة|قائمة)\b/i;
+const GREET_RE = /^(ابدأ|البداية|بداية|مرحبا|مرحبًا|اهلا|أهلا|هلا|سلام|السلام|هاي|hi|hello|start|menu|القائمة|قائمة|صباح|مساء)/i;
 export function hasSheinLink(text: string): boolean { return SHEIN_RE.test(String(text || "")); }
 export function firstSheinLink(text: string): string | null { const m = String(text || "").match(SHEIN_RE); return m ? m[0] : null; }
 
@@ -203,6 +203,30 @@ function productCards(prods: Record<string, unknown>[]) {
     image: (p.image_url as string) || null, url: `${SITE}/products/${p.id}`,
   })));
 }
+// Map what people say to the store's real categories (so "تلفون/جوال" finds phones).
+const CAT_MAP: [RegExp, string][] = [
+  [/هاتف|هواتف|تلفون|تليفون|موبايل|جوال|phone|ايفون|آيفون|سامسونج|نوكيا|شاومي|ريلمي|اوبو|أوبو|انفنكس|تكنو|هونر|ريدمي/i, "هواتف"],
+  [/لابتوب|لاب توب|حاسوب|كمبيوتر|laptop|notebook|ماك بوك/i, "لابتوبات"],
+  [/بلايستيشن|بلاي ستيشن|بلاي|سوني|playstation|\bps[0-9]\b|يد تحكم|دراع/i, "بلايستيشن"],
+  [/سماع|شاحن|كفر|جراب|اكسسوار|إكسسوار|كيبل|وصلة|باور|سلك|حامل/i, "إكسسوارات"],
+];
+async function fetchProducts(qs: string): Promise<Record<string, unknown>[]> {
+  try { const r = await fetch(`${SITE}/api/products?${qs}`, { cache: "no-store" }); const d = await r.json(); return Array.isArray(d) ? d : []; } catch { return []; }
+}
+function maxPriceOf(text: string): number | null {
+  const m = text.replace(/[،,]/g, "").match(/(?:اقل من|أقل من|تحت|حتى|بحدود|في حدود|دون|under|below|<)\s*([0-9]{2,7})/i);
+  return m ? Number(m[1]) : null;
+}
+// Product intent → cards (works WITHOUT the AI, which can be down).
+async function productReply(text: string): Promise<Record<string, unknown>[]> {
+  let cat: string | null = null;
+  for (const [re, c] of CAT_MAP) if (re.test(text)) { cat = c; break; }
+  let prods = cat ? await fetchProducts(`category=${encodeURIComponent(cat)}&limit=30`) : [];
+  if (!prods.length) prods = await productSearch(text);
+  const mp = maxPriceOf(text);
+  if (mp) { const f = prods.filter((p) => Number(p.price) > 0 && Number(p.price) <= mp); if (f.length) prods = f; }
+  return prods.slice(0, 10);
+}
 
 async function humanFlow(pageId: string, psid: string, token: string): Promise<Record<string, unknown>[]> {
   // Log the request to the support inbox (admin panel) + alert staff.
@@ -246,9 +270,9 @@ async function aiAnswer(text: string): Promise<Record<string, unknown>[]> {
     const ps = await productSearch(text);
     if (ps.length) return [textMsg("لقيتلك هذي من منتجاتنا 👇", false), productCards(ps), textMsg(BUY_NOTE)];
     return [buttonMsg(
-      "حاضر 🙏 تقدر تتصفح منتجاتنا كاملة من الموقع، أو اختر «موظف» ونساعدك فوراً:",
-      [{ title: "📦 تصفّح المنتجات", url: `${SITE}/products` }],
-    ), textMsg("تحب نوصّلك بموظف؟ اضغط 👨‍💼 موظف.")];
+      "حاضر 🙏\nتقدر تسألني عن: 📱 هواتف · 💻 لابتوبات · 🎮 بلايستيشن · 🎧 إكسسوارات\nأو ألصق رابط سلة شي إن لحسابها، أو اختر «موظف».",
+      [{ title: "📦 كل المنتجات", url: `${SITE}/products` }],
+    )];
   }
 }
 
@@ -278,7 +302,11 @@ export async function handleMessengerEvent(pageId: string, psid: string, text: s
   else if (has("تسجيل", "حساب جديد", "انشاء حساب", "إنشاء حساب", "اشتراك", "اسجل", "أسجل")) replies = registerMsg();
   else if (has("shein", "شي ان", "شي إن", "شين") && has("كيف", "طريقة", "ازاي", "اطلب")) replies = sheinHowToMsg();
   else if (!msg || P === "GET_STARTED" || P === "HELP" || GREET_RE.test(msg)) replies = welcome();
-  else replies = await aiAnswer(msg);
+  else {
+    const prods = await productReply(msg);
+    if (prods.length) replies = [textMsg("لقيتلك هذي من منتجاتنا 👇", false), productCards(prods), textMsg(TPL.buyNote)];
+    else replies = await aiAnswer(msg);
+  }
 
   for (const m of replies) await sendMessengerMessage(pageId, psid, m, token).catch(() => {});
 }
