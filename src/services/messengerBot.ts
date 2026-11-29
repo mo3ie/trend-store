@@ -92,13 +92,23 @@ function welcome() {
 // Channel-agnostic SHEIN cart quote: reads the shared cart, converts to LYD, and saves a
 // printable voucher. Both the Messenger and WhatsApp bots render from this one result.
 export type QuoteResult = { ok: boolean; message?: string; items: Record<string, unknown>[]; itemCount: number; price: string; voucherUrl: string | null };
-export async function buildQuote(link: string): Promise<QuoteResult> {
+export type QuoteCtx = { source?: string; psid?: string | null; name?: string | null; pageId?: string | null };
+async function logQuote(ctx: QuoteCtx | undefined, link: string, row: { item_count?: number | null; price_lyd?: number | null; price_usd?: number | null; status: string; message?: string | null }) {
+  try {
+    await supabaseAdmin.from("shein_quote_log").insert({
+      source: ctx?.source || "messenger", psid: ctx?.psid || null, name: ctx?.name || null, page_id: ctx?.pageId || null,
+      link: String(link || "").slice(0, 500), ...row,
+    });
+  } catch { /* logging best-effort */ }
+}
+export async function buildQuote(link: string, ctx?: QuoteCtx): Promise<QuoteResult> {
   try {
     const r = await fetch(`${SHEIN_SITE}/api/resolve-cart`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: link }),
     });
     const d = await r.json();
     if (!d?.success || !Array.isArray(d.items) || !d.items.length) {
+      await logQuote(ctx, link, { status: "failed", message: (d?.message || "no items").slice(0, 200) });
       return { ok: false, message: d?.message || "ما قدرت نقرا هالسلة 🙏\nتأكد إنه رابط سلة مشتركة من شي إن وأعد إرساله، أو اختر «موظف» ونساعدك.", items: [], itemCount: 0, price: "", voucherUrl: null };
     }
     let lyd: number | null = null;
@@ -108,6 +118,8 @@ export async function buildQuote(link: string): Promise<QuoteResult> {
       if (rate > 0) lyd = Math.round(Number(d.estimatedPrice) * (1 + comm) * rate);
     } catch { /* show USD */ }
     const price = lyd != null ? `${lyd.toLocaleString("ar-LY")} د.ل` : `$${d.estimatedPrice}`;
+    const itemCount = Number(d.itemCount) || d.items.length;
+    await logQuote(ctx, link, { item_count: itemCount, price_lyd: lyd, price_usd: Number(d.estimatedPrice) || null, status: "ok" });
     // Save a printable voucher (قسيمة) the customer can open and save as PDF.
     let voucherUrl: string | null = null;
     try {
@@ -118,14 +130,15 @@ export async function buildQuote(link: string): Promise<QuoteResult> {
       await supabaseAdmin.from("shein_vouchers").insert({ token, data: { items, itemCount: d.itemCount, priceLyd: lyd, priceText: price } });
       voucherUrl = `${SITE}/voucher/${token}`;
     } catch { /* voucher optional */ }
-    return { ok: true, items: d.items, itemCount: Number(d.itemCount) || d.items.length, price, voucherUrl };
+    return { ok: true, items: d.items, itemCount, price, voucherUrl };
   } catch {
+    await logQuote(ctx, link, { status: "failed", message: "resolver error" });
     return { ok: false, message: "خدمة التسعير مزحومة شوية 🙏\nجرّب بعد دقيقة، أو اختر «موظف» ونكمّل معاك.", items: [], itemCount: 0, price: "", voucherUrl: null };
   }
 }
 
-async function quoteMessages(link: string): Promise<Record<string, unknown>[]> {
-  const q = await buildQuote(link);
+async function quoteMessages(link: string, ctx?: QuoteCtx): Promise<Record<string, unknown>[]> {
+  const q = await buildQuote(link, ctx);
   if (!q.ok) return [textMsg(q.message || "ما قدرت نقرا هالسلة 🙏")];
   const cards = q.items.slice(0, 10).map((i: Record<string, unknown>) => ({
     title: String(i.name || "منتج").slice(0, 80),
@@ -145,7 +158,8 @@ async function quoteMessages(link: string): Promise<Record<string, unknown>[]> {
 async function sheinFlowDM(pageId: string, psid: string, token: string, link: string) {
   await sendMessengerMessage(pageId, psid, { text: TPL.calcIntro }, token).catch(() => {});
   await sendMessengerAction(pageId, psid, "typing_on", token);
-  for (const m of await quoteMessages(link)) await sendMessengerMessage(pageId, psid, m, token).catch(() => {});
+  const name = await getMessengerUser(psid, token).then((u) => u?.name || null).catch(() => null);
+  for (const m of await quoteMessages(link, { source: "messenger", psid, name, pageId })) await sendMessengerMessage(pageId, psid, m, token).catch(() => {});
 }
 
 /**
@@ -157,7 +171,8 @@ export async function sheinCommentReply(pageId: string, commentId: string, link:
   await loadTpl();
   const first = await sendCommentReply(pageId, commentId, { text: TPL.calcIntro }, pageToken);
   const psid = first?.recipient_id;
-  const msgs = await quoteMessages(link);
+  const name = psid ? await getMessengerUser(psid, pageToken).then((u) => u?.name || null).catch(() => null) : null;
+  const msgs = await quoteMessages(link, { source: "comment", psid, name, pageId });
   if (psid) {
     for (const m of msgs) await sendMessengerMessage(pageId, psid, m, pageToken).catch(() => {});
   } else {
@@ -193,6 +208,50 @@ function registerMsg() {
 }
 function sheinHowToMsg() {
   return [buttonMsg(`${TPL.sheinHowto}\n\n${TPL.buyNote}`, [{ title: "🛒 افتح موقع الطلب", url: SHEIN_SITE }])];
+}
+
+// ── Deterministic FAQ (works even when the AI is down) ──────────────────────────
+function couponMsg() {
+  return [buttonMsg(
+    "بخصوص الكوبونات والخصومات 🎟️ تقصدي:\n\n" +
+    "🛍️ *منتجات محل ترند؟* أسعارنا واضحة، والعروض تبيّن على المنتج نفسه.\n" +
+    "🛒 *سلة شي إن؟* نحسبها لك بسعر *البروموشن (التخفيض)* وتدفعي نفس السعر المخفّض — إحنا نشتريها ونشحنها لك.\n\n" +
+    "اختاري وين تبي 👇", [
+    { title: "🛍️ منتجات المتجر", url: `${SITE}/products` },
+    { title: "🛒 سعر سلة شي إن", url: SHEIN_SITE },
+  ])];
+}
+function paymentMsg() {
+  return [buttonMsg(
+    "💳 طرق الدفع في ترند:\n\n" +
+    "• الدفع *عند الاستلام* 🚚\n" +
+    "• الدفع *إلكترونياً من المحفظة* 💰 (تشحنيها عبر يُسر · مصرفي · موبي كاش · إدفالي وغيرها)\n\n" +
+    "تشحني محفظتك وتدفعي بأمان، والمبلغ يُخصم وقت الطلب.", [
+    { title: "💰 محفظتي", url: `${SITE}/account` },
+    { title: "📦 تسوّق الآن", url: `${SITE}/products` },
+  ])];
+}
+function shippingMsg() {
+  return [buttonMsg(
+    "🚚 التوصيل:\n\n" +
+    "نوصّل لكل مدن ليبيا 🇱🇾، وتقدري تستلمي من المحل كمان.\n" +
+    "تكلفة التوصيل تحسب حسب المدينة والوزن، ويبيّنلك المبلغ بالضبط وقت إتمام الطلب.\n" +
+    "تبي تفاصيل أكثر لمدينتك؟ اختاري «موظف».", [
+    { title: "📦 ابدأ الطلب", url: `${SITE}/products` },
+  ])];
+}
+function trackingMsg() {
+  return [buttonMsg(
+    "📦 تتبّع طلبك:\n\nكل طلباتك وحالتها (قيد التجهيز · في الطريق · تم التسليم) تلقيها في صفحة «طلباتي» بحسابك.", [
+    { title: "🧾 طلباتي", url: `${SITE}/orders` },
+    { title: "👤 حسابي", url: `${SITE}/account` },
+  ])];
+}
+function sheinAskLinkMsg() {
+  return [buttonMsg(
+    "🛒 تبي سعر سلة شي إن؟\nألصقي لي *رابط السلة المشتركة* من تطبيق شي إن (Share ← نسخ الرابط)، وأحسبها لك بسعر البروموشن بالدينار توا 🙏", [
+    { title: "🛒 كيف أطلب من شي إن", url: SHEIN_SITE },
+  ])];
 }
 
 // ── products ──────────────────────────────────────────────────────────────────
@@ -314,8 +373,12 @@ async function aiAnswer(text: string, history: { role: string; content: string }
       : [textMsg(`ما عندناش ${nice} متوفر حالياً 🙏 — تحب نوصّلك بموظف؟`)];
   }
   return [buttonMsg(
-    "حاضر 🙏\nتقدر تسألني عن أي جهاز، أو حتى حسب الميزانية (مثلاً: هاتف من 1000 لـ 2000)، أو ألصق رابط سلة شي إن، أو اختر «موظف».",
-    [{ title: "📦 كل المنتجات", url: `${SITE}/products` }],
+    "ما فهمت قصدك تماماً 🙏 وضّحي لي أكثر:\n\n" +
+    "📱 منتج معيّن؟ اكتبي اسمه أو ميزانيتك (مثلاً: هاتف من 1000 لـ 2000)\n" +
+    "🛒 سعر سلة شي إن؟ ألصقي رابط السلة المشتركة\n" +
+    "💳 دفع · 🚚 شحن · 📦 تتبّع طلب؟ اكتبيها\n" +
+    "👤 أو اكتبي «موظف» ونوصّلك بأحد الفريق.",
+    [{ title: "📦 المنتجات", url: `${SITE}/products` }],
   )];
 }
 
@@ -352,6 +415,12 @@ export async function handleMessengerEvent(pageId: string, psid: string, text: s
   }
   else if (has("تسجيل", "حساب جديد", "انشاء حساب", "إنشاء حساب", "اشتراك", "اسجل", "أسجل")) replies = registerMsg();
   else if (has("shein", "شي ان", "شي إن", "شين") && has("كيف", "طريقة", "ازاي", "اطلب")) replies = sheinHowToMsg();
+  // Deterministic FAQ — these must answer even while the AI is down.
+  else if (has("كوبون", "كوبونات", "خصم", "تخفيض", "بروموشن", "عرض", "عروض", "كود خصم", "coupon", "promo")) replies = couponMsg();
+  else if (has("ادفع", "أدفع", "الدفع", "دفع", "مصرفي", "المصرفية", "الخدمات المصرفية", "محفظة", "فيزا", "بطاقة", "كاش", "payment")) replies = paymentMsg();
+  else if (has("الشحن", "شحن", "توصيل", "التوصيل", "يوصل", "delivery", "shipping") || (has("كيلو", "وزن") && has("تكلفة", "سعر", "كم"))) replies = shippingMsg();
+  else if (has("تتبع", "تتبّع", "تعقب", "حالة طلب", "حالة الطلب", "وين طلبي", "فين طلبي", "طلبي", "متى يوصل", "وصل طلبي")) replies = trackingMsg();
+  else if ((has("سعر سله", "سعر سلة", "احسب سله", "احسب سلة", "حساب سلة", "حساب سله", "سعر السله", "سعر السلة") && !SHEIN_RE.test(msg))) replies = sheinAskLinkMsg();
   else if (!msg || P === "GET_STARTED" || P === "HELP" || GREET_RE.test(msg)) replies = welcome();
   else replies = await aiAnswer(msg);
 

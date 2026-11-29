@@ -67,7 +67,7 @@ async function aiReply(text: string): Promise<{ text: string; prods: Record<stri
 // ── SHEIN quote on WhatsApp ────────────────────────────────────────────────────
 async function sheinQuote(phoneNumberId: string, to: string, link: string) {
   await sendWhatsappText(phoneNumberId, to, T.calcIntro).catch(() => {});
-  const q = await buildQuote(link);
+  const q = await buildQuote(link, { source: "whatsapp", psid: to, pageId: phoneNumberId });
   if (!q.ok) { await sendWhatsappText(phoneNumberId, to, q.message || "ما قدرت نقرا هالسلة 🙏"); return; }
   const items = q.items.slice(0, 12)
     .map((i) => `• ${String(i.name || "منتج").slice(0, 60)}${i.variant ? ` (${i.variant})` : ""} — $${i.unitSaleUsd}`).join("\n");
