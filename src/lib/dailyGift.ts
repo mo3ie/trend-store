@@ -73,12 +73,12 @@ type Entry = { id: number; user_id: string; device_hash: string | null; ip_hash:
 
 /**
  * Anti-fraud pass run at draw time (results stored on each entry):
- *  • more than MAX_PER_IP entries from one network → all excluded (account farm)
+ *  • more than GIFT_MAX_PER_IP entries from one IP → all excluded (account farm)
  *  • same phone or same device twice → only the first entry counts
  *  • won within the cooldown window (by account, phone or device) → excluded
  */
 async function screen(day: string, entries: Entry[]) {
-  const { MAX_PER_IP, WIN_COOLDOWN_DAYS } = await import("@/lib/antifraud");
+  const { GIFT_MAX_PER_IP, WIN_COOLDOWN_DAYS } = await import("@/lib/antifraud");
   const since = new Date(Date.now() - WIN_COOLDOWN_DAYS * 864e5).toISOString().slice(0, 10);
   const { data: wins } = await db.from("daily_draws").select("winner_user_id,winner_phone_hash,winner_device_hash").gte("day", since).lt("day", day).not("winner_user_id", "is", null);
   const wonUsers = new Set((wins || []).map((w) => w.winner_user_id)), wonPhones = new Set((wins || []).map((w) => w.winner_phone_hash).filter(Boolean)), wonDevs = new Set((wins || []).map((w) => w.winner_device_hash).filter(Boolean));
@@ -89,7 +89,7 @@ async function screen(day: string, entries: Entry[]) {
   for (const e of entries) {
     if (e.excluded) continue;
     let why = "";
-    if (e.ip_hash && (perIp.get(e.ip_hash) || 0) > MAX_PER_IP) why = "حسابات كثيرة من نفس الشبكة";
+    if (e.ip_hash && (perIp.get(e.ip_hash) || 0) > GIFT_MAX_PER_IP) why = "أكثر من حساب من نفس الـ IP";
     else if (e.phone_hash && seenPhone.has(e.phone_hash)) why = "رقم هاتف مكرر";
     else if (e.device_hash && seenDev.has(e.device_hash)) why = "جهاز مكرر";
     else if (wonUsers.has(e.user_id) || (e.phone_hash && wonPhones.has(e.phone_hash)) || (e.device_hash && wonDevs.has(e.device_hash))) why = "فاز خلال آخر 30 يوم";
