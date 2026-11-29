@@ -607,6 +607,17 @@ export async function setupMessengerProfile(pageToken: string): Promise<void> {
   );
 }
 
+/** Send any Send-API message (text or template) as a PRIVATE reply to a comment. */
+export async function sendCommentReply(
+  pageId: string,
+  commentId: string,
+  message: Record<string, unknown>,
+  pageToken: string,
+): Promise<void> {
+  await graph(`${pageId}/messages`, "POST",
+    { recipient: { comment_id: commentId }, messaging_type: "RESPONSE", message }, pageToken);
+}
+
 /** Subscribe the page to the webhook fields the store needs: comments (feed) AND the inbox. */
 export async function subscribePageMessaging(pageId: string, pageToken: string): Promise<void> {
   await graph(

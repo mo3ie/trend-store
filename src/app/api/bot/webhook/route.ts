@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse, after } from "next/server";
-import { verifyWebhookSignature } from "@/services/meta";
+import { verifyWebhookSignature, replyToComment } from "@/services/meta";
 import { processComment, type CommentEvent } from "@/services/botEngine";
-import { handleMessengerEvent } from "@/services/messengerBot";
+import { handleMessengerEvent, hasSheinLink, firstSheinLink, sheinCommentReply, getLivePageToken } from "@/services/messengerBot";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const maxDuration = 60;
 
@@ -87,10 +88,31 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Process inline (serverless has no reliable post-response execution). Failures are
-  // logged per-comment inside processComment; we always ACK so Meta doesn't retry-storm.
+  // ── TREND-only: SHEIN cart link in a comment on an ENABLED post → price it and
+  // send the result privately in Messenger + a public "تمت مراسلتك" reply. ─────────
+  const withLink = events.filter((e) => e.commentId && e.postId && hasSheinLink(e.message));
+  const handledShein = new Set<string>();
+  if (withLink.length) {
+    const postIds = [...new Set(withLink.map((e) => e.postId))];
+    const { data: enabledRows } = await supabaseAdmin
+      .from("shein_quote_posts").select("post_id").eq("enabled", true).in("post_id", postIds);
+    const enabled = new Set((enabledRows || []).map((r) => r.post_id as string));
+    const sheinEvents = withLink.filter((e) => enabled.has(e.postId));
+    if (sheinEvents.length) {
+      await Promise.allSettled(sheinEvents.map(async (e) => {
+        handledShein.add(e.commentId);
+        const token = await getLivePageToken(e.pageId);
+        if (!token) return;
+        const link = firstSheinLink(e.message)!;
+        const ok = await sheinCommentReply(e.pageId, e.commentId, link, token);
+        if (ok) await replyToComment(e.commentId, "✅ تمّت مراسلتك بسعر سلتك في الخاص.", token).catch(() => {});
+      }));
+    }
+  }
+
+  // Process the rest with the normal comment bot (skip the ones handled by SHEIN).
   await Promise.allSettled(
-    events.filter((e) => e.commentId).map((e) => processComment(e))
+    events.filter((e) => e.commentId && !handledShein.has(e.commentId)).map((e) => processComment(e))
   );
 
   return NextResponse.json({ ok: true });
