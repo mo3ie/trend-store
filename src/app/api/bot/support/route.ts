@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getAuthUser, isAdmin } from "@/lib/authUser";
-import { sendMessengerMessage, getMessengerUser } from "@/services/meta";
+import { sendMessengerMessage, getMessengerUser, sendWhatsappText } from "@/services/meta";
 import { getLivePageToken } from "@/services/messengerBot";
 
 export const runtime = "nodejs";
@@ -59,10 +59,16 @@ export async function POST(req: NextRequest) {
   if (action === "reply") {
     const body = String(text || "").trim();
     if (!body) return NextResponse.json({ error: "اكتب رسالة" }, { status: 400 });
-    const token = await getLivePageToken(pageId);
-    if (!token) return NextResponse.json({ error: "تعذّر الوصول لرمز الصفحة" }, { status: 400 });
     try {
-      await sendMessengerMessage(pageId, psid, { text: body }, token);
+      // WhatsApp rows are keyed page_id="wa:<phoneNumberId>" — reply via the Cloud API.
+      // (WhatsApp only allows free-form replies within 24h of the customer's last message.)
+      if (typeof pageId === "string" && pageId.startsWith("wa:")) {
+        await sendWhatsappText(pageId.slice(3), psid, body);
+      } else {
+        const token = await getLivePageToken(pageId);
+        if (!token) return NextResponse.json({ error: "تعذّر الوصول لرمز الصفحة" }, { status: 400 });
+        await sendMessengerMessage(pageId, psid, { text: body }, token);
+      }
       await supabaseAdmin.from("messenger_messages").insert({ psid, page_id: pageId, dir: "out", text: body.slice(0, 500) });
       await supabaseAdmin.from("messenger_support")
         .update({ last_text: `أنت: ${body.slice(0, 120)}`, updated_at: new Date().toISOString() }).eq("psid", psid);

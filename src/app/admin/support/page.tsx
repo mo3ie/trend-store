@@ -61,12 +61,15 @@ export default function SupportInbox() {
             <div key={q.psid} className="p-4 rounded-2xl bg-[var(--surface)] border border-purple-500/15">
               <div className="flex items-center justify-between gap-3 mb-2 flex-wrap">
                 <div className="min-w-0">
-                  <p className="font-bold text-[var(--text)]">{q.name || "زبون مسنجر"}</p>
+                  <p className="font-bold text-[var(--text)] flex items-center gap-1.5">
+                    {q.name || (q.page_id?.startsWith("wa:") ? "زبون واتساب" : "زبون مسنجر")}
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded-md ${q.page_id?.startsWith("wa:") ? "bg-green-500/15 text-green-400" : "bg-blue-500/15 text-blue-400"}`}>{q.page_id?.startsWith("wa:") ? "واتساب" : "مسنجر"}</span>
+                  </p>
                   <p className="text-[var(--muted-2)] text-xs mt-0.5">{q.last_text || "—"} · {ago(q.updated_at)}</p>
-                  <p className="text-[var(--muted-2)] text-[11px] mt-0.5 font-mono" dir="ltr">PSID: {q.psid}</p>
+                  <p className="text-[var(--muted-2)] text-[11px] mt-0.5 font-mono" dir="ltr">{q.page_id?.startsWith("wa:") ? `📞 +${q.psid}` : `PSID: ${q.psid}`}</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <a href={`https://business.facebook.com/latest/inbox/all?asset_id=${q.page_id}&selected_item_id=${q.psid}`} target="_blank" rel="noreferrer"
+                  <a href={q.page_id?.startsWith("wa:") ? `https://wa.me/${q.psid}` : `https://business.facebook.com/latest/inbox/all?asset_id=${q.page_id}&selected_item_id=${q.psid}`} target="_blank" rel="noreferrer"
                     className="text-xs px-3 py-1.5 rounded-xl bg-blue-500/15 text-blue-400 border border-blue-500/30 flex items-center gap-1.5">
                     <ExternalLink size={13} /> فتح المحادثة
                   </a>

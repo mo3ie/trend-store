@@ -99,6 +99,9 @@ export async function handleWhatsappEvent(
   const P = (buttonId || "").toUpperCase();
   const has = (...ws: string[]) => ws.some((w) => raw.includes(w));
 
+  // Log the customer's own messages so staff can read the thread in «طلبات الدعم».
+  try { if (raw && !buttonId) await supabaseAdmin.from("messenger_messages").insert({ psid: from, page_id: `wa:${phoneNumberId}`, dir: "in", text: raw.slice(0, 500) }); } catch { /* optional */ }
+
   try {
     // 1) a SHEIN shared-cart link anywhere in the message → price it.
     if (hasSheinLink(raw)) { const link = firstSheinLink(raw); if (link) { await sheinQuote(phoneNumberId, from, link); return; } }
