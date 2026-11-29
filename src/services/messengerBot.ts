@@ -11,7 +11,6 @@ const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://www.trendstore-ly.com"
 const SHEIN_SITE = process.env.SHEIN_SITE_URL || "https://order.trendstore-ly.com";
 const WA = process.env.STORE_WHATSAPP || "0945798033";
 const WORK_HOURS = process.env.STORE_HOURS || "السبت–الخميس: ١٠ صباحاً – ١٠ مساءً\nالجمعة: ٤ – ١٠ مساءً";
-const BUY_NOTE = "🔒 ملاحظة: الشراء والدفع يكمل في الموقع فقط (مش هنا) — عشان أمان معلوماتك 🙏";
 
 const SHEIN_RE = /https?:\/\/[^\s"'<>]*(?:shein\.com|onelink[^\s"'<>]*)[^\s"'<>]*|\b\d_[A-Za-z0-9]{6,}\b/i;
 const GREET_RE = /^(ابدأ|البداية|بداية|مرحبا|مرحبًا|اهلا|أهلا|هلا|سلام|السلام|هاي|hi|hello|start|menu|القائمة|قائمة|صباح|مساء)/i;
@@ -260,33 +259,41 @@ async function humanFlow(pageId: string, psid: string, token: string): Promise<R
   return [textMsg(TPL.humanReply)];
 }
 
-async function aiAnswer(text: string): Promise<Record<string, unknown>[]> {
+// AI-first: Trendy understands the request (price ranges, brands, general) and picks real
+// products; our own catalog lookup backs it up (products when the AI gives a reply but no
+// items, and everything when the AI is unreachable). The LAST 4 messages give it context.
+async function aiAnswer(text: string, history: { role: string; content: string }[] = []): Promise<Record<string, unknown>[]> {
+  let aiReply: string | null = null, aiProducts: Record<string, unknown>[] = [], aiPage: { href?: string; label?: string } | null = null, aiOk = false;
   try {
-    const r = await fetch(`${SITE}/api/ai/assistant`, {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ messages: [{ role: "user", content: text.slice(0, 500) }] }),
-    });
+    const msgs = [...history.slice(-6), { role: "user", content: text.slice(0, 500) }];
+    const r = await fetch(`${SITE}/api/ai/assistant`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: msgs }) });
     const d = await r.json();
-    if (r.ok && d?.reply) {
-      const out: Record<string, unknown>[] = [textMsg(String(d.reply).slice(0, 1200), false)];
-      const prods = Array.isArray(d.products) ? d.products : [];
-      if (prods.length) { out.push(productCards(prods)); out.push(textMsg(TPL.buyNote)); return out; }
-      const ps = await productSearch(text);
-      if (ps.length) { out.push(productCards(ps)); out.push(textMsg(TPL.buyNote)); return out; }
-      if (d.page?.href && PAGES[d.page.href]) out.push(buttonMsg("افتح الصفحة المناسبة 👇", [{ title: d.page.label || "افتح", url: `${SITE}${d.page.href}` }]));
-      else out[out.length - 1] = textMsg(String(d.reply).slice(0, 1200));
-      return out;
-    }
-    throw new Error("ai");
-  } catch {
-    // Reliable fallback — never show a bare error.
-    const ps = await productSearch(text);
-    if (ps.length) return [textMsg("لقيتلك هذي من منتجاتنا 👇", false), productCards(ps), textMsg(BUY_NOTE)];
-    return [buttonMsg(
-      "حاضر 🙏\nتقدر تسألني عن: 📱 هواتف · 💻 لابتوبات · 🎮 بلايستيشن · 🎧 إكسسوارات\nأو ألصق رابط سلة شي إن لحسابها، أو اختر «موظف».",
-      [{ title: "📦 كل المنتجات", url: `${SITE}/products` }],
-    )];
+    const bad = !d?.reply || /صار خلل بسيط|المساعد غير متاح/.test(String(d.reply));
+    if (r.ok && !bad) { aiOk = true; aiReply = String(d.reply).slice(0, 1200); aiProducts = Array.isArray(d.products) ? d.products : []; aiPage = d.page || null; }
+  } catch { /* AI down */ }
+
+  if (aiOk && aiReply) {
+    if (aiProducts.length) return [textMsg(aiReply, false), productCards(aiProducts), textMsg(TPL.buyNote)];
+    const { prods } = await productReply(text);
+    if (prods.length) return [textMsg(aiReply, false), productCards(prods), textMsg(TPL.buyNote)];
+    if (aiPage?.href && PAGES[aiPage.href]) return [textMsg(aiReply, false), buttonMsg("افتح الصفحة المناسبة 👇", [{ title: aiPage.label || "افتح", url: `${SITE}${aiPage.href}` }])];
+    return [textMsg(aiReply)];
   }
+
+  // AI unreachable → deterministic catalog lookup (brand / category / price range).
+  const { prods, brand, cat } = await productReply(text);
+  if (prods.length) return [textMsg("لقيتلك هذي من منتجاتنا 👇", false), productCards(prods), textMsg(TPL.buyNote)];
+  if (brand) {
+    const alt = await fetchProducts(`category=${encodeURIComponent(cat || "هواتف")}&limit=10`);
+    const nice = brand.charAt(0).toUpperCase() + brand.slice(1);
+    return alt.length
+      ? [textMsg(`ما عندناش ${nice} متوفر حالياً 🙏\nبس هذي متوفرة عندنا 👇`, false), productCards(alt), textMsg(TPL.buyNote)]
+      : [textMsg(`ما عندناش ${nice} متوفر حالياً 🙏 — تحب نوصّلك بموظف؟`)];
+  }
+  return [buttonMsg(
+    "حاضر 🙏\nتقدر تسألني عن أي جهاز، أو حتى حسب الميزانية (مثلاً: هاتف من 1000 لـ 2000)، أو ألصق رابط سلة شي إن، أو اختر «موظف».",
+    [{ title: "📦 كل المنتجات", url: `${SITE}/products` }],
+  )];
 }
 
 // ── router ──────────────────────────────────────────────────────────────────
@@ -323,18 +330,7 @@ export async function handleMessengerEvent(pageId: string, psid: string, text: s
   else if (has("تسجيل", "حساب جديد", "انشاء حساب", "إنشاء حساب", "اشتراك", "اسجل", "أسجل")) replies = registerMsg();
   else if (has("shein", "شي ان", "شي إن", "شين") && has("كيف", "طريقة", "ازاي", "اطلب")) replies = sheinHowToMsg();
   else if (!msg || P === "GET_STARTED" || P === "HELP" || GREET_RE.test(msg)) replies = welcome();
-  else {
-    const { prods, brand, cat } = await productReply(msg);
-    if (prods.length) replies = [textMsg("لقيتلك هذي من منتجاتنا 👇", false), productCards(prods), textMsg(TPL.buyNote)];
-    else if (brand) {
-      const alt = await fetchProducts(`category=${encodeURIComponent(cat || "هواتف")}&limit=10`);
-      const nice = brand.charAt(0).toUpperCase() + brand.slice(1);
-      replies = alt.length
-        ? [textMsg(`ما عندناش ${nice} متوفر حالياً 🙏\nبس هذي ${cat === "لابتوبات" ? "لابتوبات" : "هواتف"} متوفرة عندنا 👇`, false), productCards(alt), textMsg(TPL.buyNote)]
-        : [textMsg(`ما عندناش ${nice} متوفر حالياً 🙏 — تحب تشوف منتجات ثانية أو نوصّلك بموظف؟`)];
-    }
-    else replies = await aiAnswer(msg);
-  }
+  else replies = await aiAnswer(msg);
 
   for (const m of replies) await sendMessengerMessage(pageId, psid, m, token).catch(() => {});
 }

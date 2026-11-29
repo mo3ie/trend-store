@@ -47,6 +47,26 @@ ${await cardBrands()}`;
   } catch { return ""; }
 }
 
+// Normalize Arabic brand words to the English keyword used in product names (so the
+// shortlist actually matches "ايفون" → iPhone), and parse a price range from the text.
+function normalizeBrands(t: string): string {
+  return t
+    .replace(/ايفون|آيفون|ابل|أبل/gi, " iphone apple ").replace(/سامسونج|سامسونغ|جالاكسي/gi, " samsung galaxy ")
+    .replace(/شاومي|شياومي|ريدمي|بوكو/gi, " xiaomi redmi poco ").replace(/هونر/gi, " honor ").replace(/هواوي/gi, " huawei ")
+    .replace(/ريلمي/gi, " realme ").replace(/اوبو|أوبو/gi, " oppo ").replace(/فيفو/gi, " vivo ")
+    .replace(/انفنكس|إنفينكس/gi, " infinix ").replace(/تكنو/gi, " tecno ").replace(/نوكيا/gi, " nokia ")
+    .replace(/لابتوب|حاسوب|كمبيوتر/gi, " laptop ").replace(/بلايستيشن|بلاي ستيشن|سوني/gi, " playstation ");
+}
+function parsePriceRange(t: string): { min: number | null; max: number | null } {
+  const n = (s: string) => Number(String(s).replace(/[,،\s]/g, "")) || null;
+  let m: RegExpMatchArray | null;
+  if ((m = t.match(/(?:من|from)\s*([\d,،]{2,7})\s*(?:الى|إلى|لـ|ل|\-|to|حتى|و)\s*([\d,،]{2,7})/i))) return { min: n(m[1]), max: n(m[2]) };
+  if ((m = t.match(/(?:بين|between)\s*([\d,،]{2,7})\s*(?:و|and)\s*([\d,،]{2,7})/i))) return { min: n(m[1]), max: n(m[2]) };
+  if ((m = t.match(/(?:اقل من|أقل من|تحت|حتى|بحدود|في حدود|under|below|<)\s*([\d,،]{2,7})/i))) return { min: null, max: n(m[1]) };
+  if ((m = t.match(/(?:اكثر من|أكثر من|فوق|اغلى من|above|over|>)\s*([\d,،]{2,7})/i))) return { min: n(m[1]), max: null };
+  return { min: null, max: null };
+}
+
 export async function POST(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anon";
   if (rateLimited(`assist:${ip}`, 20, 60_000)) {
@@ -67,7 +87,18 @@ export async function POST(req: NextRequest) {
 
   const [catalog, status] = await Promise.all([getCatalog(), liveStatus()]);
   const context = messages.map((m) => m.content).join(" ");
-  const list = shortlist(catalog, context, 30);
+  // Candidates the AI gets to choose from: keyword shortlist (with brand words normalized
+  // to English so they match the catalog), and — when the customer named a price range —
+  // the in-stock products actually inside that range, listed first.
+  let list = shortlist(catalog, normalizeBrands(context), 30);
+  const range = parsePriceRange(context);
+  if (range.min != null || range.max != null) {
+    const inRange = catalog
+      .filter((p) => p.inStock && p.price > 0 && (range.min == null || p.price >= range.min) && (range.max == null || p.price <= range.max))
+      .sort((a, b) => a.price - b.price).slice(0, 30);
+    const seen = new Set(inRange.map((p) => p.id));
+    list = [...inRange, ...list.filter((p) => !seen.has(p.id))].slice(0, 30);
+  }
   const listText = list
     .map((p) => `${p.id} | ${p.name} | ${p.category} | ${p.price} د.ل | ${p.inStock ? "متوفر" : "غير متوفر"}`)
     .join("\n");
