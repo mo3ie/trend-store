@@ -23,7 +23,7 @@ type Branch = { name: string; phone: string; addrAr: string; addrEn: string };
 type SiteSettings = {
   branches?: Branch[];
   support_phone?: string;
-  socials?: { whatsapp?: string; facebook?: string; instagram?: string };
+  socials?: { whatsapp?: string; facebook?: string; instagram?: string; tiktok?: string };
   images?: { hero?: string; offer?: string; shein?: string };
 };
 
@@ -317,6 +317,7 @@ export default function Home() {
               <div className="socials">
                 {socials.facebook && <a className="iconbtn" aria-label="facebook" href={socials.facebook} target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" strokeWidth={2} stroke="currentColor"><path d="M14 8h2V5h-2a3 3 0 0 0-3 3v2H9v3h2v6h3v-6h2l1-3h-3V8a1 1 0 0 1 1-1Z" /></svg></a>}
                 {socials.instagram && <a className="iconbtn" aria-label="instagram" href={socials.instagram} target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" strokeWidth={2} stroke="currentColor"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r="1" /></svg></a>}
+                <a className="iconbtn" aria-label="tiktok" href={socials.tiktok || "https://www.tiktok.com/@trendstore218"} target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19.3 7.3a5.3 5.3 0 0 1-3.6-1.4 5.3 5.3 0 0 1-1.5-3H11v12.2a2.6 2.6 0 1 1-2.6-2.6c.3 0 .5 0 .8.1V9.6a5.8 5.8 0 0 0-.8-.1 5.6 5.6 0 1 0 5.6 5.6V9.3a8.2 8.2 0 0 0 4.3 1.2V7.3Z" /></svg></a>
                 <a className="iconbtn" aria-label="whatsapp" href={wa} target="_blank" rel="noopener noreferrer"><MessageCircle size={18} /></a>
               </div>
             </div>

@@ -169,11 +169,13 @@ function infoMsg(branches: { name?: string; phone?: string; addrAr?: string }[])
       "━━━━━━━━━━━━━━\n\n" +
       `🕒 مواعيد العمل:\n${WORK_HOURS}\n\n` +
       `${br}\n\n` +
-      `📞 واتساب: ${WA}`, false),
+      `📞 واتساب: ${WA}\n` +
+      `🎵 تيك توك: tiktok.com/@trendstore218\n` +
+      `📘 فيسبوك: facebook.com/trend_store2020`, false),
     buttonMsg("روابط سريعة 👇", [
       { title: "🌐 الموقع", url: SITE },
+      { title: "🎵 تيك توك", url: "https://www.tiktok.com/@trendstore218" },
       { title: "💬 واتساب", url: `https://wa.me/218${WA.replace(/^0/, "")}` },
-      { title: "📘 فيسبوك", url: "https://www.facebook.com/trend_store2020" },
     ]),
   ];
 }
