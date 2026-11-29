@@ -10,7 +10,7 @@ import { useLang } from "@/hooks/useLang";
 import { useTheme } from "@/hooks/useTheme";
 import { fbPalette, FB_FONT } from "@/lib/fbTheme";
 
-export type FbSection = "home" | "pages" | "ads" | "bot" | "studio" | "billing" | "shein" | "support";
+export type FbSection = "home" | "pages" | "ads" | "bot" | "studio" | "billing" | "shein" | "support" | "tpl";
 
 /**
  * The one top bar of every «أدوات فيسبوك» screen. On phones the section links hide
@@ -46,6 +46,7 @@ export default function FbHeader({ active, mobileNav = false }: { active: FbSect
     ["bot", t("الرد الآلي", "Auto-Reply"), "/bot"],
     ["shein", t("حاسبة التعليقات", "Comment Quoter"), "/admin/shein-posts"],
     ["support", t("طلبات الدعم", "Support"), "/admin/support"],
+    ["tpl", t("صيغ الرسائل", "Bot Text"), "/admin/bot-templates"],
     ["studio", t("الموظف الذكي", "AI Employee"), "/studio"],
     ["billing", t("الاشتراكات", "Subscriptions"), "/subscriptions"],
   ];
