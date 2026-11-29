@@ -217,15 +217,28 @@ function maxPriceOf(text: string): number | null {
   const m = text.replace(/[،,]/g, "").match(/(?:اقل من|أقل من|تحت|حتى|بحدود|في حدود|دون|under|below|<)\s*([0-9]{2,7})/i);
   return m ? Number(m[1]) : null;
 }
-// Product intent → cards (works WITHOUT the AI, which can be down).
-async function productReply(text: string): Promise<Record<string, unknown>[]> {
+// Arabic brand words → the English keyword used in the catalog names (so "ايفون" finds iPhone).
+const BRAND_MAP: [RegExp, string][] = [
+  [/ايفون|آيفون|ابل|أبل|iphone|apple/i, "iphone"],
+  [/سامسونج|سامسونغ|samsung|جالاكسي|galaxy/i, "samsung"],
+  [/شاومي|شياومي|xiaomi|ريدمي|redmi|بوكو|poco/i, "xiaomi"],
+  [/هونر|honor/i, "honor"], [/هواوي|huawei/i, "huawei"], [/ريلمي|realme/i, "realme"],
+  [/اوبو|أوبو|oppo/i, "oppo"], [/فيفو|vivo/i, "vivo"], [/انفنكس|إنفينكس|infinix/i, "infinix"],
+  [/تكنو|tecno/i, "tecno"], [/نوكيا|nokia/i, "nokia"],
+];
+// Product intent → cards (works WITHOUT the AI). Returns the found products + the brand/category asked.
+async function productReply(text: string): Promise<{ prods: Record<string, unknown>[]; brand: string | null; cat: string | null }> {
+  let brand: string | null = null;
+  for (const [re, kw] of BRAND_MAP) if (re.test(text)) { brand = kw; break; }
   let cat: string | null = null;
   for (const [re, c] of CAT_MAP) if (re.test(text)) { cat = c; break; }
-  let prods = cat ? await fetchProducts(`category=${encodeURIComponent(cat)}&limit=30`) : [];
-  if (!prods.length) prods = await productSearch(text);
+  let prods: Record<string, unknown>[] = [];
+  if (brand) prods = await fetchProducts(`search=${encodeURIComponent(brand)}&limit=30`);
+  if (!prods.length && !brand && cat) prods = await fetchProducts(`category=${encodeURIComponent(cat)}&limit=30`);
+  if (!prods.length && !brand) prods = await productSearch(text);
   const mp = maxPriceOf(text);
   if (mp) { const f = prods.filter((p) => Number(p.price) > 0 && Number(p.price) <= mp); if (f.length) prods = f; }
-  return prods.slice(0, 10);
+  return { prods: prods.slice(0, 10), brand, cat };
 }
 
 async function humanFlow(pageId: string, psid: string, token: string): Promise<Record<string, unknown>[]> {
@@ -311,8 +324,15 @@ export async function handleMessengerEvent(pageId: string, psid: string, text: s
   else if (has("shein", "شي ان", "شي إن", "شين") && has("كيف", "طريقة", "ازاي", "اطلب")) replies = sheinHowToMsg();
   else if (!msg || P === "GET_STARTED" || P === "HELP" || GREET_RE.test(msg)) replies = welcome();
   else {
-    const prods = await productReply(msg);
+    const { prods, brand, cat } = await productReply(msg);
     if (prods.length) replies = [textMsg("لقيتلك هذي من منتجاتنا 👇", false), productCards(prods), textMsg(TPL.buyNote)];
+    else if (brand) {
+      const alt = await fetchProducts(`category=${encodeURIComponent(cat || "هواتف")}&limit=10`);
+      const nice = brand.charAt(0).toUpperCase() + brand.slice(1);
+      replies = alt.length
+        ? [textMsg(`ما عندناش ${nice} متوفر حالياً 🙏\nبس هذي ${cat === "لابتوبات" ? "لابتوبات" : "هواتف"} متوفرة عندنا 👇`, false), productCards(alt), textMsg(TPL.buyNote)]
+        : [textMsg(`ما عندناش ${nice} متوفر حالياً 🙏 — تحب تشوف منتجات ثانية أو نوصّلك بموظف؟`)];
+    }
     else replies = await aiAnswer(msg);
   }
 

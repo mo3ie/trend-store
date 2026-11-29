@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getAuthUser, isAdmin } from "@/lib/authUser";
-import { sendMessengerMessage } from "@/services/meta";
+import { sendMessengerMessage, getMessengerUser } from "@/services/meta";
 import { getLivePageToken } from "@/services/messengerBot";
 
 export const runtime = "nodejs";
@@ -19,6 +19,19 @@ export async function GET(req: NextRequest) {
   if (status !== "all") q = q.eq("status", "open");
   const { data, error } = await q;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // Fill in missing names from Graph (once), so the staff sees who it is.
+  const needName = (data || []).filter((r) => !r.name).slice(0, 8);
+  if (needName.length) {
+    const tokens: Record<string, string | null> = {};
+    await Promise.all(needName.map(async (r) => {
+      const pid = r.page_id as string;
+      if (!(pid in tokens)) tokens[pid] = await getLivePageToken(pid).catch(() => null);
+      const tk = tokens[pid]; if (!tk) return;
+      const prof = await getMessengerUser(r.psid as string, tk).catch(() => null);
+      if (prof?.name) { r.name = prof.name; await supabaseAdmin.from("messenger_support").update({ name: prof.name }).eq("psid", r.psid); }
+    }));
+  }
 
   // Attach each customer's recent messages so the staff can read what they said.
   const psids = (data || []).map((r) => r.psid as string);

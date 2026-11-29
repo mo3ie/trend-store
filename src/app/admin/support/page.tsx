@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, RefreshCw, Send, CheckCircle2, MessageCircle } from "lucide-react";
+import { Loader2, RefreshCw, Send, CheckCircle2, MessageCircle, ExternalLink } from "lucide-react";
 
 type Msg = { dir: string; text: string; created_at: string };
 type Req = { psid: string; page_id: string; name: string | null; last_text: string | null; status: string; updated_at: string; messages?: Msg[] };
@@ -59,14 +59,21 @@ export default function SupportInbox() {
         <div className="space-y-3">
           {reqs.map((q) => (
             <div key={q.psid} className="p-4 rounded-2xl bg-[var(--surface)] border border-purple-500/15">
-              <div className="flex items-center justify-between gap-3 mb-2">
+              <div className="flex items-center justify-between gap-3 mb-2 flex-wrap">
                 <div className="min-w-0">
                   <p className="font-bold text-[var(--text)]">{q.name || "زبون مسنجر"}</p>
                   <p className="text-[var(--muted-2)] text-xs mt-0.5">{q.last_text || "—"} · {ago(q.updated_at)}</p>
+                  <p className="text-[var(--muted-2)] text-[11px] mt-0.5 font-mono" dir="ltr">PSID: {q.psid}</p>
                 </div>
-                <span className={`shrink-0 text-xs px-2.5 py-1 rounded-full border ${q.status === "open" ? "bg-amber-500/15 text-amber-400 border-amber-500/30" : "bg-green-500/15 text-green-400 border-green-500/30"}`}>
-                  {q.status === "open" ? "مفتوح" : "منجز"}
-                </span>
+                <div className="flex items-center gap-2">
+                  <a href={`https://business.facebook.com/latest/inbox/all?asset_id=${q.page_id}&selected_item_id=${q.psid}`} target="_blank" rel="noreferrer"
+                    className="text-xs px-3 py-1.5 rounded-xl bg-blue-500/15 text-blue-400 border border-blue-500/30 flex items-center gap-1.5">
+                    <ExternalLink size={13} /> فتح المحادثة
+                  </a>
+                  <span className={`shrink-0 text-xs px-2.5 py-1 rounded-full border ${q.status === "open" ? "bg-amber-500/15 text-amber-400 border-amber-500/30" : "bg-green-500/15 text-green-400 border-green-500/30"}`}>
+                    {q.status === "open" ? "مفتوح" : "منجز"}
+                  </span>
+                </div>
               </div>
               {(q.messages && q.messages.length > 0) ? (
                 <div className="mb-3 p-2.5 rounded-xl bg-black/20 border border-[var(--border)] max-h-52 overflow-y-auto flex flex-col gap-1.5">
