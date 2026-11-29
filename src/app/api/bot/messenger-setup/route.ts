@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getAuthUser, isAdmin } from "@/lib/authUser";
-import { getSystemPageToken, setupMessengerProfile } from "@/services/meta";
+import { getSystemPageToken, setupMessengerProfile, subscribePageMessaging } from "@/services/meta";
 
 export const runtime = "nodejs";
 
@@ -35,7 +35,13 @@ export async function GET(req: NextRequest) {
     if (tried.has(token)) continue; tried.add(token);
     try {
       await setupMessengerProfile(token);
-      return NextResponse.json({ ok: true, pageId, message: "تم إعداد زر «ابدأ» والقائمة والترحيب في مسنجر ✅" });
+      let subscribed = true;
+      try { await subscribePageMessaging(pageId, token); } catch { subscribed = false; }
+      return NextResponse.json({
+        ok: true, pageId,
+        message: "تم إعداد زر «ابدأ» والقائمة والترحيب في مسنجر ✅" +
+          (subscribed ? " واشتُرِكت الصفحة باستقبال الرسائل." : " لكن تأكد من تفعيل حقول messages في إعدادات تطبيق فيسبوك."),
+      });
     } catch (e) { errors.push((e as Error).message); }
   }
   return NextResponse.json({

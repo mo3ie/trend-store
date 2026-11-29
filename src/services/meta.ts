@@ -607,6 +607,16 @@ export async function setupMessengerProfile(pageToken: string): Promise<void> {
   );
 }
 
+/** Subscribe the page to the webhook fields the store needs: comments (feed) AND the inbox. */
+export async function subscribePageMessaging(pageId: string, pageToken: string): Promise<void> {
+  await graph(
+    `${pageId}/subscribed_apps`,
+    "POST",
+    { subscribed_fields: ["feed", "messages", "messaging_postbacks"] },
+    pageToken,
+  );
+}
+
 /** A typing indicator / mark-seen, so the person sees the bot "reacting" at once. */
 export async function sendMessengerAction(
   pageId: string,
