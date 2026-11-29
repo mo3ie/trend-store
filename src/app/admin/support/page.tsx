@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw, Send, CheckCircle2, MessageCircle } from "lucide-react";
 
-type Req = { psid: string; page_id: string; name: string | null; last_text: string | null; status: string; updated_at: string };
+type Msg = { dir: string; text: string; created_at: string };
+type Req = { psid: string; page_id: string; name: string | null; last_text: string | null; status: string; updated_at: string; messages?: Msg[] };
 
 export default function SupportInbox() {
   const [reqs, setReqs] = useState<Req[]>([]);
@@ -67,6 +68,17 @@ export default function SupportInbox() {
                   {q.status === "open" ? "مفتوح" : "منجز"}
                 </span>
               </div>
+              {(q.messages && q.messages.length > 0) ? (
+                <div className="mb-3 p-2.5 rounded-xl bg-black/20 border border-[var(--border)] max-h-52 overflow-y-auto flex flex-col gap-1.5">
+                  {q.messages.map((m, i) => (
+                    <div key={i} className={`max-w-[80%] px-3 py-1.5 rounded-xl text-sm leading-relaxed whitespace-pre-wrap break-words ${m.dir === "in" ? "self-start bg-white/8 text-[var(--text)]" : "self-end bg-purple-600/80 text-white"}`}>
+                      {m.text}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="mb-3 text-[var(--muted-2)] text-xs">— لا توجد رسائل محفوظة بعد (الزبون طلب موظفاً عبر زر). اكتب له وابدأ المحادثة 👇</div>
+              )}
               <div className="flex gap-2 items-end">
                 <textarea
                   value={draft[q.psid] || ""} onChange={(e) => setDraft((d) => ({ ...d, [q.psid]: e.target.value }))}

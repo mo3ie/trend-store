@@ -286,6 +286,14 @@ export async function handleMessengerEvent(pageId: string, psid: string, text: s
   await sendMessengerAction(pageId, psid, "mark_seen", token);
   await sendMessengerAction(pageId, psid, "typing_on", token);
 
+  // Log the customer's own message for the support inbox (skip menu button payloads).
+  try {
+    if (msg && !["SHEIN", "SHOP", "INFO", "HUMAN", "GET_STARTED", "HELP"].includes(P)) {
+      await supabaseAdmin.from("messenger_messages").insert({ psid, page_id: pageId, dir: "in", text: msg.slice(0, 500) });
+      await supabaseAdmin.from("messenger_support").update({ last_text: msg.slice(0, 120), updated_at: new Date().toISOString() }).eq("psid", psid).eq("status", "open");
+    }
+  } catch { /* logging is best-effort */ }
+
   if (SHEIN_RE.test(msg)) { await sheinFlowDM(pageId, psid, token, msg); return; }
 
   const has = (...k: string[]) => k.some((w) => msg.includes(w));

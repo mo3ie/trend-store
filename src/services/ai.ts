@@ -51,25 +51,34 @@ export interface AIParams {
 
 async function callProvider(p: { provider: Provider; key: string }, params: AIParams, maxTokens: number, temperature: number): Promise<string> {
   if (p.provider === "groq") {
-    // Default to an open model this account actually has access to. (Groq accounts
-    // vary; this one exposes openai/gpt-oss-* + qwen + allam, not Llama.)
-    const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${p.key}` },
-      body: JSON.stringify({
-        model, max_tokens: maxTokens, temperature,
-        // gpt-oss is a reasoning model: at default effort it can spend the whole
-        // token budget thinking and return an EMPTY answer. "low" is the safe
-        // default; see AIParams.reasoningEffort for why it is no longer global.
-        ...(model.includes("gpt-oss") ? { reasoning_effort: params.reasoningEffort ?? "low" } : {}),
-        messages: [{ role: "system", content: params.system }, { role: "user", content: params.user }],
-      }),
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error(`groq_${res.status}`);
-    const data = await res.json() as { choices?: Array<{ message?: { content?: string } }> };
-    return (data.choices?.[0]?.message?.content || "").trim();
+    // Try several open models in order — if one is deprecated/overloaded/empty, fall
+    // through to the next instead of failing the whole request. (Groq accounts vary.)
+    const models = [
+      ...(process.env.GROQ_MODEL ? [process.env.GROQ_MODEL] : []),
+      "openai/gpt-oss-120b", "openai/gpt-oss-20b",
+      "llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b",
+    ].filter((m, i, a) => a.indexOf(m) === i);
+    let lastErr: Error | null = null;
+    for (const model of models) {
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${p.key}` },
+          body: JSON.stringify({
+            model, max_tokens: maxTokens, temperature,
+            ...(model.includes("gpt-oss") ? { reasoning_effort: params.reasoningEffort ?? "low" } : {}),
+            messages: [{ role: "system", content: params.system }, { role: "user", content: params.user }],
+          }),
+          cache: "no-store",
+        });
+        if (!res.ok) { lastErr = new Error(`groq_${res.status}_${model}`); if (res.status === 429) break; continue; }
+        const data = await res.json() as { choices?: Array<{ message?: { content?: string } }> };
+        const txt = (data.choices?.[0]?.message?.content || "").trim();
+        if (txt) return txt;
+        lastErr = new Error(`groq_empty_${model}`);
+      } catch (e) { lastErr = e instanceof Error ? e : new Error("groq_err"); }
+    }
+    throw lastErr || new Error("groq_failed");
   }
 
   if (p.provider === "gemini") {

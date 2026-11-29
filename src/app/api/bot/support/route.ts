@@ -19,7 +19,17 @@ export async function GET(req: NextRequest) {
   if (status !== "all") q = q.eq("status", "open");
   const { data, error } = await q;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ requests: data || [] });
+
+  // Attach each customer's recent messages so the staff can read what they said.
+  const psids = (data || []).map((r) => r.psid as string);
+  const threads: Record<string, { dir: string; text: string; created_at: string }[]> = {};
+  if (psids.length) {
+    const { data: msgs } = await supabaseAdmin.from("messenger_messages")
+      .select("psid, dir, text, created_at").in("psid", psids).order("created_at", { ascending: false }).limit(1000);
+    for (const m of msgs || []) { (threads[m.psid as string] ||= []).push({ dir: m.dir as string, text: m.text as string, created_at: m.created_at as string }); }
+    for (const k of Object.keys(threads)) threads[k] = threads[k].slice(0, 12).reverse();
+  }
+  return NextResponse.json({ requests: (data || []).map((r) => ({ ...r, messages: threads[r.psid as string] || [] })) });
 }
 
 // POST { action:"reply"|"resolve"|"reopen", psid, pageId?, text? }
@@ -40,6 +50,7 @@ export async function POST(req: NextRequest) {
     if (!token) return NextResponse.json({ error: "تعذّر الوصول لرمز الصفحة" }, { status: 400 });
     try {
       await sendMessengerMessage(pageId, psid, { text: body }, token);
+      await supabaseAdmin.from("messenger_messages").insert({ psid, page_id: pageId, dir: "out", text: body.slice(0, 500) });
       await supabaseAdmin.from("messenger_support")
         .update({ last_text: `أنت: ${body.slice(0, 120)}`, updated_at: new Date().toISOString() }).eq("psid", psid);
       return NextResponse.json({ ok: true });
