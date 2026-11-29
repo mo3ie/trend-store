@@ -212,9 +212,14 @@ const CAT_MAP: [RegExp, string][] = [
 async function fetchProducts(qs: string): Promise<Record<string, unknown>[]> {
   try { const r = await fetch(`${SITE}/api/products?${qs}`, { cache: "no-store" }); const d = await r.json(); return Array.isArray(d) ? d : []; } catch { return []; }
 }
-function maxPriceOf(text: string): number | null {
-  const m = text.replace(/[،,]/g, "").match(/(?:اقل من|أقل من|تحت|حتى|بحدود|في حدود|دون|under|below|<)\s*([0-9]{2,7})/i);
-  return m ? Number(m[1]) : null;
+function priceRangeOf(text: string): { min: number | null; max: number | null } {
+  const n = (s: string) => Number(String(s).replace(/[,،\s]/g, "")) || null;
+  let m: RegExpMatchArray | null;
+  if ((m = text.match(/(?:من|from)\s*([\d,،]{2,7})\s*(?:الى|إلى|لـ|ل|\-|to|حتى|و)\s*([\d,،]{2,7})/i))) return { min: n(m[1]), max: n(m[2]) };
+  if ((m = text.match(/(?:بين|between)\s*([\d,،]{2,7})\s*(?:و|and)\s*([\d,،]{2,7})/i))) return { min: n(m[1]), max: n(m[2]) };
+  if ((m = text.match(/(?:اقل من|أقل من|تحت|حتى|بحدود|في حدود|دون|under|below|<)\s*([\d,،]{2,7})/i))) return { min: null, max: n(m[1]) };
+  if ((m = text.match(/(?:اكثر من|أكثر من|فوق|اغلى من|above|over|>)\s*([\d,،]{2,7})/i))) return { min: n(m[1]), max: null };
+  return { min: null, max: null };
 }
 // Arabic brand words → the English keyword used in the catalog names (so "ايفون" finds iPhone).
 const BRAND_MAP: [RegExp, string][] = [
@@ -231,12 +236,17 @@ async function productReply(text: string): Promise<{ prods: Record<string, unkno
   for (const [re, kw] of BRAND_MAP) if (re.test(text)) { brand = kw; break; }
   let cat: string | null = null;
   for (const [re, c] of CAT_MAP) if (re.test(text)) { cat = c; break; }
+  const { min, max } = priceRangeOf(text);
+  const hasRange = min != null || max != null;
   let prods: Record<string, unknown>[] = [];
   if (brand) prods = await fetchProducts(`search=${encodeURIComponent(brand)}&limit=30`);
-  if (!prods.length && !brand && cat) prods = await fetchProducts(`category=${encodeURIComponent(cat)}&limit=30`);
+  if (!prods.length && !brand && cat) prods = await fetchProducts(`category=${encodeURIComponent(cat)}&limit=50`);
+  if (!prods.length && !brand && !cat && hasRange) prods = await fetchProducts(`limit=200`); // price-only query → scan broadly
   if (!prods.length && !brand) prods = await productSearch(text);
-  const mp = maxPriceOf(text);
-  if (mp) { const f = prods.filter((p) => Number(p.price) > 0 && Number(p.price) <= mp); if (f.length) prods = f; }
+  if (hasRange) {
+    const f = prods.filter((p) => Number(p.price) > 0 && (min == null || Number(p.price) >= min) && (max == null || Number(p.price) <= max));
+    if (f.length) prods = f.sort((a, b) => Number(a.price) - Number(b.price));
+  }
   return { prods: prods.slice(0, 10), brand, cat };
 }
 
@@ -273,9 +283,11 @@ async function aiAnswer(text: string, history: { role: string; content: string }
   } catch { /* AI down */ }
 
   if (aiOk && aiReply) {
-    if (aiProducts.length) return [textMsg(aiReply, false), productCards(aiProducts), textMsg(TPL.buyNote)];
+    // Prefer our own accurate catalog match (brand/category/price range) for the CARDS,
+    // and keep the AI's natural wording for the reply — the AI's own id picks can drift.
     const { prods } = await productReply(text);
     if (prods.length) return [textMsg(aiReply, false), productCards(prods), textMsg(TPL.buyNote)];
+    if (aiProducts.length) return [textMsg(aiReply, false), productCards(aiProducts), textMsg(TPL.buyNote)];
     if (aiPage?.href && PAGES[aiPage.href]) return [textMsg(aiReply, false), buttonMsg("افتح الصفحة المناسبة 👇", [{ title: aiPage.label || "افتح", url: `${SITE}${aiPage.href}` }])];
     return [textMsg(aiReply)];
   }
