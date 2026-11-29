@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { getSystemPageToken, sendMessengerMessage, sendMessengerAction } from "@/services/meta";
+import { getSystemPageToken, isPageTokenAlive, sendMessengerMessage, sendMessengerAction } from "@/services/meta";
 import { PAGES } from "@/lib/siteGuide";
 
 /**
@@ -16,11 +16,19 @@ const SHEIN_RE = /https?:\/\/[^\s"'<>]*(?:shein\.com|onelink[^\s"'<>]*)[^\s"'<>]
 const GREET_RE = /^(ابدأ|البداية|بداية|مرحبا|مرحبًا|هلا|السلام|هاي|hi|hello|start|menu|القائمة|قائمة|مساعدة|help)\b/i;
 
 async function pageToken(pageId: string): Promise<string | null> {
+  // A page can have several stored token rows (some stale); add the system token too,
+  // and return the first one that's actually alive.
+  const cands: string[] = [];
   try {
-    const { data } = await supabaseAdmin.from("connected_pages").select("page_access_token").eq("page_id", pageId).maybeSingle();
-    if (data?.page_access_token) return data.page_access_token as string;
+    const { data } = await supabaseAdmin.from("connected_pages").select("page_access_token").eq("page_id", pageId);
+    cands.push(...(data || []).map((r) => r.page_access_token as string).filter(Boolean));
   } catch { /* fall through */ }
-  return getSystemPageToken(pageId);
+  const sys = await getSystemPageToken(pageId).catch(() => null);
+  if (sys) cands.push(sys);
+  for (const t of cands) {
+    if (await isPageTokenAlive(pageId, t).catch(() => false)) return t;
+  }
+  return cands[0] || null;
 }
 
 // A row of up to 3 web-link buttons.
