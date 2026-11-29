@@ -55,6 +55,11 @@ export async function POST(req: NextRequest) {
         button?: { text?: string; payload?: string };
       }>;
     };
+    // This app ALSO hosts another WhatsApp number (Trendy bookings). The webhook is
+    // app-wide, so restrict the store bot to its own number(s): WHATSAPP_BOT_PHONE_IDS
+    // is a comma-separated allowlist of phone_number_id. When set, every other number
+    // (Trendy's included) is received but left untouched.
+    const WA_ALLOW = (process.env.WHATSAPP_BOT_PHONE_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
     const waJobs: { phoneNumberId: string; from: string; text: string; name: string | null; id?: string; buttonId?: string }[] = [];
     for (const entry of body.entry || []) {
       for (const change of entry.changes || []) {
@@ -62,6 +67,7 @@ export async function POST(req: NextRequest) {
         const v = change.value as unknown as WaValue;
         const phoneNumberId = v?.metadata?.phone_number_id;
         if (!phoneNumberId || !Array.isArray(v?.messages)) continue;
+        if (WA_ALLOW.length && !WA_ALLOW.includes(String(phoneNumberId))) continue; // not the store bot's number → ignore
         const name = v.contacts?.[0]?.profile?.name || null;
         for (const msg of v.messages) {
           if (!msg.from) continue;
