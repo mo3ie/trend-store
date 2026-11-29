@@ -582,6 +582,31 @@ export async function sendMessengerMessage(
   );
 }
 
+/**
+ * One-time Messenger profile setup: the "Get Started" button, the greeting text,
+ * and the persistent menu. Called with the page's own token (so `me` = the page).
+ */
+export async function setupMessengerProfile(pageToken: string): Promise<void> {
+  await graph(
+    "me/messenger_profile",
+    "POST",
+    {
+      get_started: { payload: "GET_STARTED" },
+      greeting: [{ locale: "default", text: "أهلاً بك في محل ترند 👋 اكتب سؤالك، أو ألصق رابط سلة شي إن لأحسب سعرها فوراً." }],
+      persistent_menu: [{
+        locale: "default",
+        composer_input_disabled: false,
+        call_to_actions: [
+          { type: "postback", title: "🛒 طلب شي إن", payload: "SHEIN" },
+          { type: "web_url", title: "📦 تصفّح المتجر", url: "https://www.trendstore-ly.com/products" },
+          { type: "web_url", title: "🧾 حسابي وطلباتي", url: "https://www.trendstore-ly.com/orders" },
+        ],
+      }],
+    },
+    pageToken,
+  );
+}
+
 /** A typing indicator / mark-seen, so the person sees the bot "reacting" at once. */
 export async function sendMessengerAction(
   pageId: string,
