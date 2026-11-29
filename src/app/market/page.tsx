@@ -14,16 +14,18 @@ export default function MarketPage() {
   const [cat, setCat] = useState("الكل");
   const [cond, setCond] = useState("");
   const [sort, setSort] = useState("new");
+  const [onlyAuctions, setOnlyAuctions] = useState(false);
 
   useEffect(() => {
     const p = new URLSearchParams();
     if (q.trim()) p.set("q", q.trim());
     if (cat !== "الكل") p.set("category", cat);
     if (cond) p.set("condition", cond);
+    if (onlyAuctions) p.set("type", "auction");
     p.set("sort", sort);
     const t = setTimeout(() => fetch(`/api/market/listings?${p}`).then((r) => r.json()).then((d) => setItems(d.listings || [])), 250);
     return () => clearTimeout(t);
-  }, [q, cat, cond, sort]);
+  }, [q, cat, cond, sort, onlyAuctions]);
 
   return (
     <div dir="rtl" className="min-h-screen flex flex-col">
@@ -52,7 +54,10 @@ export default function MarketPage() {
           <select value={cond} onChange={(e) => setCond(e.target.value)}><option value="">كل الحالات</option>{Object.entries(COND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
           <select value={sort} onChange={(e) => setSort(e.target.value)}><option value="new">الأحدث</option><option value="cheap">الأرخص</option><option value="expensive">الأغلى</option></select>
         </div>
-        <div className="mk-cats">{CATS.map((c) => <button key={c} className={`gp-pill ${cat === c ? "on" : ""}`} onClick={() => setCat(c)}>{c}</button>)}</div>
+        <div className="mk-cats">
+          <button className={`gp-pill ${onlyAuctions ? "on" : ""}`} onClick={() => setOnlyAuctions((v) => !v)} style={onlyAuctions ? { background: "rgba(245,158,11,.95)", color: "#1a1205", borderColor: "transparent" } : { borderColor: "rgba(245,158,11,.5)", color: "#f59e0b" }}>🔨 المزادات</button>
+          {CATS.map((c) => <button key={c} className={`gp-pill ${cat === c ? "on" : ""}`} onClick={() => setCat(c)}>{c}</button>)}
+        </div>
 
         {!items ? <div className="flex justify-center py-16"><Loader2 className="animate-spin" /></div>
           : items.length === 0 ? (

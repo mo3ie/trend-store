@@ -17,6 +17,7 @@ export async function GET(req: NextRequest) {
   const text = (p.get("q") || "").trim().replace(/[%,()]/g, " ");
   if (text) q = q.or(`title.ilike.%${text}%,brand.ilike.%${text}%,model.ilike.%${text}%`);
   if (p.get("category")) q = q.eq("category", p.get("category")!);
+  if (p.get("type") === "auction") q = q.eq("sale_type", "auction").eq("status", "active");
   if (p.get("condition") && CONDITIONS[p.get("condition")!]) q = q.eq("condition", p.get("condition")!);
   if (Number(p.get("min")) > 0) q = q.gte("price", Number(p.get("min")));
   if (Number(p.get("max")) > 0) q = q.lte("price", Number(p.get("max")));
