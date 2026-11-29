@@ -44,6 +44,8 @@ export async function POST(req: NextRequest) {
   // fixed → price; auction → starting price. Both must clear the minimum.
   const price = Math.round(Number(isAuction ? b.start_price : b.price));
   if (!(price >= s.min_price)) return NextResponse.json({ error: `أقل ${isAuction ? "سعر بداية" : "سعر"} ${s.min_price} د.ل` }, { status: 400 });
+  // auction start must cover the deposit, else the winner would pay more than the price.
+  if (isAuction && price < s.bid_deposit) return NextResponse.json({ error: `سعر بداية المزاد لازم يكون ${s.bid_deposit} د.ل على الأقل (قيمة العربون)` }, { status: 400 });
 
   // auction-only validation
   let auctionCols: Record<string, unknown> = {};

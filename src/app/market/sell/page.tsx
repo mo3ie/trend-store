@@ -107,7 +107,7 @@ export default function SellPage() {
             <label className="text-sm">نهاية المزاد (اختياري)<input className={inp} type="datetime-local" value={auc.auction_ends_at} onChange={(e) => setA("auction_ends_at", e.target.value)} /></label>
             <label className="text-sm">سعر «اشترِ الآن» (اختياري)<input className={inp} inputMode="numeric" value={auc.buy_now_price} onChange={(e) => setA("buy_now_price", e.target.value.replace(/\D/g, ""))} placeholder="يُنهي المزاد فوراً" /></label>
             <label className="text-sm">السعر الأدنى للبيع (اختياري)<input className={inp} inputMode="numeric" value={auc.reserve_price} onChange={(e) => setA("reserve_price", e.target.value.replace(/\D/g, ""))} placeholder="ما يُباع بأقل منه" /></label>
-            <p className="sm:col-span-2 text-xs text-[var(--muted)]">اتركها فارغة لو تبي مزاد مفتوح تقفله بنفسك، أو حدّد وقت نهاية (أقصى 14 يوم).</p>
+            <p className="sm:col-span-2 text-xs text-[var(--muted)]">اتركها فارغة لو تبي مزاد مفتوح تقفله بنفسك، أو حدّد وقت نهاية (أقصى 14 يوم). سعر البداية لازم يكون {cfg?.bid_deposit ?? 100} د.ل على الأقل (قيمة العربون).</p>
           </>}
           <label className="sm:col-span-2 text-sm">الوصف<textarea className={inp} rows={4} value={f.description} onChange={(e) => set("description", e.target.value)} placeholder="فيه خدوش؟ تبدّل فيه شي؟ معاه علبة وشاحن؟" /></label>
           <label className="sm:col-span-2 text-sm flex flex-col gap-1">
