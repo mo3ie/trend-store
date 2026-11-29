@@ -111,10 +111,22 @@ async function quoteMessages(link: string): Promise<Record<string, unknown>[]> {
       image: (i.image as string) || null, url: SHEIN_SITE, btn: "اطلبها الآن",
     }));
     const price = lyd != null ? `${lyd.toLocaleString("ar-LY")} د.ل` : `$${d.estimatedPrice}`;
+    // Save a printable voucher (قسيمة) the customer can open and save as PDF.
+    let voucherUrl: string | null = null;
+    try {
+      const token = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-5);
+      const items = (d.items as Record<string, unknown>[]).slice(0, 40).map((i) => ({
+        name: i.name, variant: i.variant || null, unitSaleUsd: i.unitSaleUsd, unitRetailUsd: i.unitRetailUsd ?? null, image: i.image || null, quantity: i.quantity || 1,
+      }));
+      await supabaseAdmin.from("shein_vouchers").insert({ token, data: { items, itemCount: d.itemCount, priceLyd: lyd, priceText: price } });
+      voucherUrl = `${SITE}/voucher/${token}`;
+    } catch { /* voucher optional */ }
+    const buyButtons = [{ title: "✅ أكمل الطلب", url: SHEIN_SITE }];
+    if (voucherUrl) buyButtons.push({ title: "🧾 احفظ القسيمة", url: voucherUrl });
     return [
       { text: fillVars(TPL.quoteSummary, { count: d.itemCount, price }) },
       cardsMsg(cards),
-      buttonMsg(`${TPL.buySteps}\n\n${TPL.buyNote}`, [{ title: "✅ أكمل الطلب", url: SHEIN_SITE }]),
+      buttonMsg(`${TPL.buySteps}\n\n${TPL.buyNote}`, buyButtons),
     ];
   } catch {
     return [textMsg("خدمة التسعير مزحومة شوية 🙏\nجرّب بعد دقيقة، أو اختر «موظف» ونكمّل معاك.")];
