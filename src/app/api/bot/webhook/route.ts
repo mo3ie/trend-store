@@ -1,6 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { verifyWebhookSignature } from "@/services/meta";
 import { processComment, type CommentEvent } from "@/services/botEngine";
+import { handleMessengerEvent } from "@/services/messengerBot";
+
+export const maxDuration = 60;
 
 // GET — Meta webhook verification handshake.
 // Meta calls this once with hub.mode=subscribe & hub.challenge; echo the challenge
@@ -29,7 +32,7 @@ export async function POST(req: NextRequest) {
     return new NextResponse("Invalid signature", { status: 401 });
   }
 
-  let body: { object?: string; entry?: Array<{ id: string; changes?: Array<{ field: string; value: Record<string, unknown> }> }> };
+  let body: { object?: string; entry?: Array<{ id: string; changes?: Array<{ field: string; value: Record<string, unknown> }>; messaging?: Array<Record<string, unknown>> }> };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -37,6 +40,22 @@ export async function POST(req: NextRequest) {
   }
 
   if (body.object !== "page") return NextResponse.json({ ok: true });
+
+  // ── Messenger inbox events (the assistant bot) ──────────────────────────────
+  // Same single callback URL as the comments bot; these arrive as entry[].messaging.
+  const msgJobs: { pageId: string; psid: string; text: string }[] = [];
+  for (const entry of body.entry || []) {
+    for (const ev of entry.messaging || []) {
+      const m = ev as { sender?: { id?: string }; message?: { text?: string; is_echo?: boolean; quick_reply?: { payload?: string } }; postback?: { payload?: string } };
+      const psid = m.sender?.id;
+      if (!psid || m.message?.is_echo) continue;
+      const text = m.message?.quick_reply?.payload ?? m.postback?.payload ?? m.message?.text ?? "";
+      msgJobs.push({ pageId: String(entry.id), psid: String(psid), text: String(text) });
+    }
+  }
+  if (msgJobs.length) {
+    after(async () => { for (const j of msgJobs) await handleMessengerEvent(j.pageId, j.psid, j.text).catch(() => {}); });
+  }
 
   const events: CommentEvent[] = [];
   for (const entry of body.entry || []) {
