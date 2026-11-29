@@ -7,6 +7,8 @@ import { COND } from "@/lib/marketShared";
 
 const CATS = ["هواتف", "آيباد وتابلت", "لابتوبات", "ساعات", "سماعات", "بلايستيشن", "أخرى"];
 
+type Cfg = { commission_pct: number; protection_days: number; min_price: number; bid_deposit: number; auction_complete_hours: number };
+
 export default function SellPage() {
   const { user, loading } = useAuth();
   const [f, setF] = useState({ title: "", category: "هواتف", brand: "", model: "", storage: "", color: "", condition: "good", battery_health: "", price: "", city: "", description: "", diag_report_id: "" });
@@ -15,10 +17,16 @@ export default function SellPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState(false);
+  const [saleType, setSaleType] = useState<"fixed" | "auction">("fixed");
+  const [auc, setAuc] = useState({ bid_increment: "10", buy_now_price: "", reserve_price: "", auction_ends_at: "" });
+  const [agree, setAgree] = useState(false);
+  const [cfg, setCfg] = useState<Cfg | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
+  const setA = (k: keyof typeof auc, v: string) => setAuc((p) => ({ ...p, [k]: v }));
 
   useEffect(() => { if (!loading && !user) window.location.href = "/login?next=/market/sell"; }, [loading, user]);
+  useEffect(() => { fetch("/api/market/settings").then((r) => r.json()).then(setCfg).catch(() => {}); }, []);
 
   const upload = async (files: FileList | null) => {
     for (const file of Array.from(files || []).slice(0, 8 - images.length)) {
@@ -32,9 +40,13 @@ export default function SellPage() {
   };
 
   const submit = async () => {
+    if (!agree) { setErr("لازم توافق على شروط النشر أولاً"); return; }
     setErr(""); setBusy(true);
     const report = f.diag_report_id.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0] || "";
-    const r = await fetch("/api/market/listings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...f, diag_report_id: report, images }) });
+    const payload = saleType === "auction"
+      ? { ...f, diag_report_id: report, images, sale_type: "auction", start_price: f.price, bid_increment: auc.bid_increment, buy_now_price: auc.buy_now_price || null, reserve_price: auc.reserve_price || null, auction_ends_at: auc.auction_ends_at ? new Date(auc.auction_ends_at).toISOString() : null, agree_terms: true }
+      : { ...f, diag_report_id: report, images, sale_type: "fixed", agree_terms: true };
+    const r = await fetch("/api/market/listings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
     const d = await r.json();
     setBusy(false);
     if (!r.ok) setErr(d.error || "تعذّر النشر"); else setDone(true);
@@ -66,6 +78,19 @@ export default function SellPage() {
           <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => upload(e.target.files)} />
         </section>
 
+        <section className="gp-panel p-5 space-y-3">
+          <h2 className="font-bold">طريقة البيع</h2>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setSaleType("fixed")} className={`py-3 rounded-xl border text-sm font-semibold ${saleType === "fixed" ? "border-cyan-300/70 bg-cyan-400/10 text-cyan-200" : "border-white/15 text-[var(--muted)]"}`}>💲 سعر ثابت</button>
+            <button type="button" onClick={() => setSaleType("auction")} className={`py-3 rounded-xl border text-sm font-semibold ${saleType === "auction" ? "border-amber-300/70 bg-amber-400/10 text-amber-200" : "border-white/15 text-[var(--muted)]"}`}>🔨 مزاد</button>
+          </div>
+          {saleType === "auction" && (
+            <p className="text-xs text-amber-200/80 leading-6 bg-amber-400/5 border border-amber-400/20 rounded-xl p-3">
+              في المزاد: كل مزايد يدفع عربون <b>{cfg?.bid_deposit ?? 100} د.ل</b> للمشاركة. يرجع كامل لو ما فازش. الفائز عربونه <b>يُخصم من السعر</b> (يدفع الباقي من الموقع)، ولو ما كمّلش الدفع خلال <b>{cfg?.auction_complete_hours ?? 48} ساعة</b> <b>يُصادَر العربون</b>.
+            </p>
+          )}
+        </section>
+
         <section className="gp-panel p-5 grid sm:grid-cols-2 gap-3">
           <label className="sm:col-span-2 text-sm">اسم الجهاز *<input className={inp} value={f.title} onChange={(e) => set("title", e.target.value)} placeholder="مثلاً: iPhone 13 Pro 256GB أزرق" /></label>
           <label className="text-sm">النوع<select className={inp} value={f.category} onChange={(e) => set("category", e.target.value)}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></label>
@@ -76,7 +101,14 @@ export default function SellPage() {
           <label className="text-sm">اللون<input className={inp} value={f.color} onChange={(e) => set("color", e.target.value)} /></label>
           <label className="text-sm">صحة البطارية %<input className={inp} inputMode="numeric" value={f.battery_health} onChange={(e) => set("battery_health", e.target.value.replace(/\D/g, "").slice(0, 3))} /></label>
           <label className="text-sm">المدينة<input className={inp} value={f.city} onChange={(e) => set("city", e.target.value)} placeholder="طرابلس" /></label>
-          <label className="sm:col-span-2 text-sm">السعر (د.ل) *<input className={inp} inputMode="numeric" value={f.price} onChange={(e) => set("price", e.target.value.replace(/\D/g, ""))} /></label>
+          <label className="sm:col-span-2 text-sm">{saleType === "auction" ? "سعر البداية (د.ل) *" : "السعر (د.ل) *"}<input className={inp} inputMode="numeric" value={f.price} onChange={(e) => set("price", e.target.value.replace(/\D/g, ""))} /></label>
+          {saleType === "auction" && <>
+            <label className="text-sm">مقدار كل مزايدة (د.ل)<input className={inp} inputMode="numeric" value={auc.bid_increment} onChange={(e) => setA("bid_increment", e.target.value.replace(/\D/g, ""))} placeholder="10" /></label>
+            <label className="text-sm">نهاية المزاد (اختياري)<input className={inp} type="datetime-local" value={auc.auction_ends_at} onChange={(e) => setA("auction_ends_at", e.target.value)} /></label>
+            <label className="text-sm">سعر «اشترِ الآن» (اختياري)<input className={inp} inputMode="numeric" value={auc.buy_now_price} onChange={(e) => setA("buy_now_price", e.target.value.replace(/\D/g, ""))} placeholder="يُنهي المزاد فوراً" /></label>
+            <label className="text-sm">السعر الأدنى للبيع (اختياري)<input className={inp} inputMode="numeric" value={auc.reserve_price} onChange={(e) => setA("reserve_price", e.target.value.replace(/\D/g, ""))} placeholder="ما يُباع بأقل منه" /></label>
+            <p className="sm:col-span-2 text-xs text-[var(--muted)]">اتركها فارغة لو تبي مزاد مفتوح تقفله بنفسك، أو حدّد وقت نهاية (أقصى 14 يوم).</p>
+          </>}
           <label className="sm:col-span-2 text-sm">الوصف<textarea className={inp} rows={4} value={f.description} onChange={(e) => set("description", e.target.value)} placeholder="فيه خدوش؟ تبدّل فيه شي؟ معاه علبة وشاحن؟" /></label>
           <label className="sm:col-span-2 text-sm flex flex-col gap-1">
             <span className="flex items-center gap-1"><Stethoscope size={14} /> رابط تقرير الفحص (اختياري — يزيد الثقة والسرعة في البيع)</span>
@@ -85,8 +117,26 @@ export default function SellPage() {
           </label>
         </section>
 
+        <section className="gp-panel p-5 space-y-3">
+          <h2 className="font-bold flex items-center gap-2"><ShieldCheck size={18} className="text-cyan-300" /> شروط النشر والبيع</h2>
+          <ul className="text-sm text-[var(--muted)] leading-7 list-disc pr-5 space-y-1">
+            <li>كل إعلان <b>يراجعه المحل</b> قبل النشر، ويُرفض لو مخالف أو بياناته ناقصة.</li>
+            <li><b>عمولة السوق {cfg?.commission_pct ?? 5}%</b> تُخصم من مبلغ البائع عند إتمام البيع.</li>
+            <li>المبلغ <b>محجوز عند ترند</b> (ضمان) من وقت الدفع، وما يتحوّلش للبائع إلا بعد تأكيد الاستلام.</li>
+            <li>مدة فحص المشتري <b>{cfg?.protection_days ?? 3} أيام</b> بعد التسليم. يبدأ الضمان لمّا <b>المشتري يأكّد استلامه</b> أو البائع يؤكّد التسليم مع تعبئة طريقة البيع والمكان.</li>
+            <li>لو أكّد طرف ولم يؤكّد الآخر خلال المدة → <b>الإدارة تتدخّل وتؤكّد</b> (بالتواصل بالأرقام).</li>
+            <li>في المزاد: عربون <b>{cfg?.bid_deposit ?? 100} د.ل</b> لكل مزايد، يرجع لغير الفائز، ويُخصم من السعر للفائز، ويُصادَر لو الفائز ما كمّلش الدفع.</li>
+            <li>النصب أو بيع جهاز غير مطابق للوصف أو مسروق → إيقاف الحساب واتخاذ الإجراء القانوني.</li>
+            <li>عند أي نزاع، <b>قرار إدارة ترند نهائي</b> بعد مراجعة الطرفين.</li>
+          </ul>
+          <label className="flex items-start gap-2 text-sm cursor-pointer select-none">
+            <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 w-4 h-4 accent-cyan-400" />
+            <span>قرأت ووافقت على <b>جميع شروط النشر والبيع</b> أعلاه.</span>
+          </label>
+        </section>
+
         {err && <p className="text-red-400 text-sm text-center">{err}</p>}
-        <button onClick={submit} disabled={busy || up > 0} className="gp-btn gp-btn-main w-full">{busy ? <Loader2 className="animate-spin" size={18} /> : null} أرسل الإعلان للمراجعة</button>
+        <button onClick={submit} disabled={busy || up > 0 || !agree} className="gp-btn gp-btn-main w-full">{busy ? <Loader2 className="animate-spin" size={18} /> : null} {saleType === "auction" ? "أرسل المزاد للمراجعة" : "أرسل الإعلان للمراجعة"}</button>
         <p className="text-xs text-[var(--muted)] text-center leading-6">لما يتباع جهازك، ترند تمسك المبلغ لين المشتري يستلم ويتأكد، وبعدها يتحوّل لمحفظتك مخصوم منه عمولة السوق.</p>
       </div>
     </div>

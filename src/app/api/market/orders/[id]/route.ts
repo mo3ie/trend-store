@@ -32,10 +32,11 @@ export async function POST(req: NextRequest, { params }: { params: Params }) {
   const user = await getUser();
   if (!user) return NextResponse.json({ error: "غير مسجل" }, { status: 401 });
   const { id } = await params;
-  const { action, text } = await req.json().catch(() => ({}));
+  const { action, text, method, location } = await req.json().catch(() => ({}));
   const isAdmin = (await requireAdmin()).ok;
   try {
-    await act(id, user.id, isAdmin, String(action || ""), typeof text === "string" ? text : undefined);
+    await act(id, user.id, isAdmin, String(action || ""), typeof text === "string" ? text : undefined,
+      { method: typeof method === "string" ? method : undefined, location: typeof location === "string" ? location : undefined });
     return NextResponse.json({ success: true });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 400 });

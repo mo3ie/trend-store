@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Search, ShieldCheck, Plus, Stethoscope, BatteryMedium, User, Loader2, Lock, BadgeCheck, RotateCcw } from "lucide-react";
 
-type L = { id: string; title: string; category: string; condition: string; battery_health: number | null; price: number; images: string[]; city: string | null; diag_report_id: string | null; status: string; storage: string | null };
+type L = { id: string; title: string; category: string; condition: string; battery_health: number | null; price: number; images: string[]; city: string | null; diag_report_id: string | null; status: string; storage: string | null; sale_type?: string; current_bid?: number | null; start_price?: number | null; bids_count?: number | null };
 
 import { COND } from "@/lib/marketShared";
 const CATS = ["الكل", "هواتف", "آيباد وتابلت", "لابتوبات", "ساعات", "سماعات", "بلايستيشن", "أخرى"];
@@ -67,12 +67,13 @@ export default function MarketPage() {
                   <div className="mk-img">
                     {l.images?.[0] ? <img src={l.images[0]} alt="" loading="lazy" /> : null}
                     {l.status === "reserved" && <span className="mk-badge res">محجوز</span>}
+                    {l.sale_type === "auction" && <span className="mk-badge res" style={{ background: "rgba(245,158,11,.9)" }}>🔨 مزاد</span>}
                     {l.diag_report_id && <span className="mk-badge diag"><Stethoscope size={11} /> مفحوص</span>}
                   </div>
                   <div className="mk-info">
                     <b>{l.title}</b>
                     <span className="mk-meta">{COND[l.condition]}{l.storage ? ` · ${l.storage}` : ""}{l.battery_health ? <> · <BatteryMedium size={12} /> {l.battery_health}%</> : null}</span>
-                    <span className="mk-price">{l.price} د.ل</span>
+                    <span className="mk-price">{l.sale_type === "auction" ? `${Number(l.current_bid ?? l.start_price ?? l.price).toLocaleString("ar-LY")} د.ل${l.bids_count ? ` · ${l.bids_count} مزايدة` : " · بداية"}` : `${l.price} د.ل`}</span>
                     {l.city && <span className="mk-city">{l.city}</span>}
                   </div>
                 </a>

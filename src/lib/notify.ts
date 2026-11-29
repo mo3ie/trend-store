@@ -48,6 +48,15 @@ export async function pushToUser(userId: string, n: Notice): Promise<{ sent: num
   return { sent, failed: subs.length - sent };
 }
 
+/** Notify every store admin and employee (bell + phone). Used for actions that need staff
+ *  attention: a listing awaiting review, a dispute, an auction needing follow-up, a stuck order. */
+export async function notifyAdmins(n: Notice): Promise<void> {
+  try {
+    const { data } = await db.from("profiles").select("id").in("role", ["admin", "employee"]);
+    await Promise.all((data || []).map((p) => notifyUser(p.id as string, n)));
+  } catch (e) { console.error("[notify] admins failed", (e as Error).message); }
+}
+
 /** Bell + phone. Never throws: a notification must not break the action that caused it. */
 export async function notifyUser(userId: string | null | undefined, n: Notice): Promise<void> {
   if (!userId) return;
