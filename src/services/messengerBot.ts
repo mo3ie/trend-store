@@ -1,24 +1,22 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { getSystemPageToken, isPageTokenAlive, sendMessengerMessage, sendMessengerAction, sendCommentReply } from "@/services/meta";
+import {
+  getSystemPageToken, isPageTokenAlive, sendMessengerMessage, sendMessengerAction,
+  sendCommentReply, getMessengerUser,
+} from "@/services/meta";
 import { notifyUser } from "@/lib/notify";
 import { PAGES } from "@/lib/siteGuide";
 
-/**
- * Messenger assistant for the whole store (SHEIN is one capability).
- * - SHEIN share link → "calculating…" note, then an instant cart quote.
- * - Products/price questions → the store AI + product cards (image/price/link).
- * - Curated step-by-step answers: how to order SHEIN, registration, contact/branches/hours.
- * - "Talk to a human" → alerts the staff and reassures the customer.
- * - Everywhere: a reminder that buying is completed on the website (never in chat).
- */
+/** Store assistant for Messenger (Libyan, friendly, well-spaced). SHEIN is one capability. */
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://www.trendstore-ly.com";
 const SHEIN_SITE = process.env.SHEIN_SITE_URL || "https://order.trendstore-ly.com";
 const WA = process.env.STORE_WHATSAPP || "0945798033";
-const WORK_HOURS = process.env.STORE_HOURS || "السبت–الخميس: ١٠ صباحاً – ١٠ مساءً · الجمعة: ٤ – ١٠ مساءً";
-const BUY_NOTE = "🔒 ملاحظة: إتمام الشراء والدفع يتم في الموقع فقط (مش هنا) — لأمان معلوماتك.";
+const WORK_HOURS = process.env.STORE_HOURS || "السبت–الخميس: ١٠ صباحاً – ١٠ مساءً\nالجمعة: ٤ – ١٠ مساءً";
+const BUY_NOTE = "🔒 ملاحظة: الشراء والدفع يكمل في الموقع فقط (مش هنا) — عشان أمان معلوماتك 🙏";
 
 const SHEIN_RE = /https?:\/\/[^\s"'<>]*(?:shein\.com|onelink[^\s"'<>]*)[^\s"'<>]*|\b\d_[A-Za-z0-9]{6,}\b/i;
 const GREET_RE = /^(ابدأ|البداية|بداية|مرحبا|مرحبًا|اهلا|أهلا|هلا|السلام|هاي|hi|hello|start|menu|القائمة|قائمة)\b/i;
+export function hasSheinLink(text: string): boolean { return SHEIN_RE.test(String(text || "")); }
+export function firstSheinLink(text: string): string | null { const m = String(text || "").match(SHEIN_RE); return m ? m[0] : null; }
 
 export async function getLivePageToken(pageId: string): Promise<string | null> { return pageToken(pageId); }
 async function pageToken(pageId: string): Promise<string | null> {
@@ -34,61 +32,56 @@ async function pageToken(pageId: string): Promise<string | null> {
 }
 
 // ── message builders ────────────────────────────────────────────────────────
-function textMsg(text: string, withMenu = true) {
-  const m: Record<string, unknown> = { text: text.slice(0, 1900) };
-  if (withMenu) m.quick_replies = MENU_QR;
-  return m;
-}
-function buttonMsg(text: string, buttons: { title: string; url: string }[]) {
-  return {
-    attachment: { type: "template", payload: {
-      template_type: "button", text: text.slice(0, 640),
-      buttons: buttons.slice(0, 3).map((b) => ({ type: "web_url", title: b.title.slice(0, 20), url: b.url })),
-    } },
-  };
-}
-function cardsMsg(cards: { title: string; subtitle?: string; image?: string | null; url: string; btn?: string }[]) {
-  return {
-    attachment: { type: "template", payload: {
-      template_type: "generic", image_aspect_ratio: "square",
-      elements: cards.slice(0, 10).map((c) => ({
-        title: c.title.slice(0, 80),
-        subtitle: (c.subtitle || "").slice(0, 80) || undefined,
-        image_url: c.image || undefined,
-        buttons: [{ type: "web_url", title: (c.btn || "التفاصيل والشراء").slice(0, 20), url: c.url }],
-      })),
-    } },
-  };
-}
 const MENU_QR = [
   { content_type: "text", title: "🛒 طلب شي إن", payload: "SHEIN" },
   { content_type: "text", title: "📦 المنتجات", payload: "SHOP" },
   { content_type: "text", title: "ℹ️ معلومات ومواعيد", payload: "INFO" },
   { content_type: "text", title: "👨‍💼 موظف", payload: "HUMAN" },
 ];
+function textMsg(text: string, withMenu = true) {
+  const m: Record<string, unknown> = { text: text.slice(0, 1900) };
+  if (withMenu) m.quick_replies = MENU_QR;
+  return m;
+}
+function buttonMsg(text: string, buttons: { title: string; url: string }[]) {
+  return { attachment: { type: "template", payload: {
+    template_type: "button", text: text.slice(0, 640),
+    buttons: buttons.slice(0, 3).map((b) => ({ type: "web_url", title: b.title.slice(0, 20), url: b.url })),
+  } } };
+}
+function cardsMsg(cards: { title: string; subtitle?: string; image?: string | null; url: string; btn?: string }[]) {
+  return { attachment: { type: "template", payload: {
+    template_type: "generic", image_aspect_ratio: "square",
+    elements: cards.slice(0, 10).map((c) => ({
+      title: c.title.slice(0, 80),
+      subtitle: (c.subtitle || "").slice(0, 80) || undefined,
+      image_url: c.image || undefined,
+      buttons: [{ type: "web_url", title: (c.btn || "التفاصيل والشراء").slice(0, 20), url: c.url }],
+    })),
+  } } };
+}
 
 function welcome() {
-  return [
-    textMsg("أهلاً بك في محل ترند للإلكترونيات 👋\nأنا مساعدك الذكي، معاك على مدار الساعة. أقدر أساعدك في:\n\n🛒 حساب سعر سلة شي إن (ألصق رابط السلة هنا)\n📦 تصفّح المنتجات والأسعار\n❓ شرح أي خدمة خطوة بخطوة\n👨‍💼 توصيلك بموظف لو حبيت\n\nاكتب سؤالك، أو اختر من الأزرار 👇"),
-  ];
+  return [textMsg(
+    "هلا وغلا بيك في محل ترند للإلكترونيات 🌟\n\n" +
+    "أنا مساعدك الذكي، معاك على طول 🤝\nنقدر نساعدك في:\n\n" +
+    "🛒  حساب سعر سلة شي إن — ألصق رابط سلتك هنا\n" +
+    "📦  تصفّح المنتجات والأسعار\n" +
+    "❓  شرح أي خدمة خطوة بخطوة\n" +
+    "👨‍💼  نوصّلك بموظف لو حبيت\n\n" +
+    "اكتب لي شن تبي، أو اختر من تحت 👇",
+  )];
 }
 
-// ── intents ─────────────────────────────────────────────────────────────────
-async function sheinFlow(pageId: string, psid: string, token: string, link: string) {
-  await sendMessengerMessage(pageId, psid, { text: "📩 وصلنا رابط سلتك! جاري حسابها الآن… ثوانٍ من فضلك ⏳" }, token).catch(() => {});
-  await sendMessengerAction(pageId, psid, "typing_on", token);
-  const out = await sheinQuote(link);
-  for (const m of out) await sendMessengerMessage(pageId, psid, m, token).catch(() => {});
-}
-
-async function sheinQuote(link: string): Promise<Record<string, unknown>[]> {
+// ── SHEIN quote → a list of message objects (sent by DM or by comment thread) ──
+async function quoteMessages(link: string): Promise<Record<string, unknown>[]> {
   try {
     const r = await fetch(`${SHEIN_SITE}/api/resolve-cart`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: link }),
     });
     const d = await r.json();
     if (!d?.success || !Array.isArray(d.items) || !d.items.length) {
-      return [textMsg(d?.message || "تعذّر قراءة هذه السلة 🙏 تأكد أنه رابط سلة مشتركة من شي إن وأعد الإرسال، أو اختر «موظف» لمساعدتك.")];
+      return [textMsg(d?.message || "ما قدرت نقرا هالسلة 🙏\nتأكد إنه رابط سلة مشتركة من شي إن وأعد إرساله، أو اختر «موظف» ونساعدك.")];
     }
     let lyd: number | null = null;
     try {
@@ -99,63 +92,140 @@ async function sheinQuote(link: string): Promise<Record<string, unknown>[]> {
     const cards = d.items.slice(0, 10).map((i: Record<string, unknown>) => ({
       title: String(i.name || "منتج").slice(0, 80),
       subtitle: `${i.variant ? String(i.variant) + " · " : ""}$${i.unitSaleUsd}`,
-      image: (i.image as string) || null,
-      url: SHEIN_SITE, btn: "اطلبها الآن",
+      image: (i.image as string) || null, url: SHEIN_SITE, btn: "اطلبها الآن",
     }));
-    const price = lyd != null ? `💰 السعر التقديري: ${lyd.toLocaleString("ar-LY")} د.ل` : `💰 الإجمالي: $${d.estimatedPrice}`;
+    const price = lyd != null ? `${lyd.toLocaleString("ar-LY")} د.ل` : `$${d.estimatedPrice}`;
     return [
-      { text: `🛒 سلّتك من شي إن — ${d.itemCount} صنف\n${price}\n(أسعار العروض · الشحن يُحسب حسب الوزن)` },
+      { text:
+        `🧾 قسيمة سلّتك من شي إن\n` +
+        `━━━━━━━━━━━━━━\n` +
+        `📦 عدد الأصناف: ${d.itemCount}\n` +
+        `💰 السعر التقديري: ${price}\n\n` +
+        `(أسعار العروض · الشحن يُحسب حسب الوزن)` },
       cardsMsg(cards),
-      buttonMsg(`لتحديد الكميات وإتمام الدفع، افتح الموقع 👇\n${BUY_NOTE}`, [{ title: "✅ أكمل الطلب", url: SHEIN_SITE }]),
+      buttonMsg(
+        "🛍️ حاب تطلبها؟ خطوات بسيطة:\n\n" +
+        "1️⃣ افتح الموقع من الزر تحت\n" +
+        "2️⃣ ألصق نفس رابط السلة\n" +
+        "3️⃣ حدّد الكميات\n" +
+        "4️⃣ سجّل دخولك (أو أنشئ حساب بثواني)\n" +
+        "5️⃣ أكمل الدفع — ونحن نشتري ونشحن لك 🚚\n\n" +
+        BUY_NOTE,
+        [{ title: "✅ أكمل الطلب", url: SHEIN_SITE }],
+      ),
     ];
   } catch {
-    return [textMsg("خدمة التسعير مشغولة الآن 🙏 جرّب بعد قليل، أو اختر «موظف».")];
+    return [textMsg("خدمة التسعير مزحومة شوية 🙏\nجرّب بعد دقيقة، أو اختر «موظف» ونكمّل معاك.")];
   }
 }
 
+// DM flow: we already have the PSID.
+async function sheinFlowDM(pageId: string, psid: string, token: string, link: string) {
+  await sendMessengerMessage(pageId, psid, { text: "📩 وصلنا رابط سلتك! جاري نحسبها لك توا… ثواني ⏳" }, token).catch(() => {});
+  await sendMessengerAction(pageId, psid, "typing_on", token);
+  for (const m of await quoteMessages(link)) await sendMessengerMessage(pageId, psid, m, token).catch(() => {});
+}
+
+/**
+ * Comment flow: a private reply to a comment is allowed only ONCE, and it returns
+ * the person's chat id — we send the first "calculating…" via the comment, capture
+ * that id, then send the quote itself to the chat (which is why the price wasn't arriving).
+ */
+export async function sheinCommentReply(pageId: string, commentId: string, link: string, pageToken: string): Promise<boolean> {
+  const first = await sendCommentReply(pageId, commentId, { text: "📩 وصلنا رابط سلتك! جاري نحسبها لك توا… ثواني ⏳" }, pageToken);
+  const psid = first?.recipient_id;
+  const msgs = await quoteMessages(link);
+  if (psid) {
+    for (const m of msgs) await sendMessengerMessage(pageId, psid, m, pageToken).catch(() => {});
+  } else {
+    // fallback: can't continue the thread — at least try one more via the comment
+    for (const m of msgs) await sendCommentReply(pageId, commentId, m, pageToken).catch(() => {});
+  }
+  return !!first;
+}
+
+// ── info / register / how-to ──────────────────────────────────────────────────
 function infoMsg(branches: { name?: string; phone?: string; addrAr?: string }[]) {
   const br = branches.length
-    ? branches.map((b) => `• فرع ${b.name}: ${b.addrAr || ""}${b.phone ? `\n  ☎️ ${b.phone}` : ""}`).join("\n")
-    : "تواصل معنا وسنرشدك لأقرب فرع.";
+    ? branches.map((b) => `📍 فرع ${b.name}\n${b.addrAr || ""}${b.phone ? `\n☎️ ${b.phone}` : ""}`).join("\n\n")
+    : "تواصل معنا ونرشدك لأقرب فرع.";
   return [
-    textMsg(`ℹ️ معلومات محل ترند للإلكترونيات\n\n🕒 مواعيد العمل:\n${WORK_HOURS}\n\n📍 الفروع:\n${br}\n\n📞 واتساب: ${WA}`),
-    buttonMsg("روابط سريعة:", [
+    textMsg(
+      "ℹ️ معلومات محل ترند للإلكترونيات\n" +
+      "━━━━━━━━━━━━━━\n\n" +
+      `🕒 مواعيد العمل:\n${WORK_HOURS}\n\n` +
+      `${br}\n\n` +
+      `📞 واتساب: ${WA}`, false),
+    buttonMsg("روابط سريعة 👇", [
       { title: "🌐 الموقع", url: SITE },
       { title: "💬 واتساب", url: `https://wa.me/218${WA.replace(/^0/, "")}` },
       { title: "📘 فيسبوك", url: "https://www.facebook.com/trend_store2020" },
     ]),
   ];
 }
-
 function registerMsg() {
-  return [
-    buttonMsg("📝 طريقة التسجيل في موقع ترند:\n\n1) افتح الموقع واضغط «دخول»\n2) اختر «إنشاء حساب»\n3) اكتب اسمك ورقم هاتفك وكلمة السر\n4) أو ادخل مباشرة بحساب Google\n5) بعدها تقدر تطلب وتتابع طلباتك وتشحن محفظتك\n\nابدأ من هنا 👇", [
-      { title: "📝 إنشاء حساب", url: `${SITE}/register` },
-      { title: "🔑 تسجيل الدخول", url: `${SITE}/login` },
-    ]),
-  ];
+  return [buttonMsg(
+    "📝 طريقة التسجيل في موقع ترند — سهلة:\n\n" +
+    "1️⃣ افتح الموقع واضغط «دخول»\n" +
+    "2️⃣ اختر «إنشاء حساب»\n" +
+    "3️⃣ اكتب اسمك ورقمك وكلمة السر\n" +
+    "4️⃣ أو ادخل مباشرة بحساب Google ⚡\n" +
+    "5️⃣ وبعدها تقدر تطلب وتتابع طلباتك وتشحن محفظتك 🎉",
+    [{ title: "📝 إنشاء حساب", url: `${SITE}/register` }, { title: "🔑 دخول", url: `${SITE}/login` }],
+  )];
 }
-
 function sheinHowToMsg() {
-  return [
-    buttonMsg("🛒 كيف تطلب من شي إن عبر ترند — خطوة بخطوة:\n\n1) في تطبيق شي إن، افتح سلتك\n2) اضغط «مشاركة» (Share) وانسخ رابط السلة\n3) ألصق الرابط هنا 👈 نحسب لك السعر بالدينار فوراً\n4) تحدّد الكميات وتكمل الدفع في الموقع\n5) نشتري السلة ونشحنها لك لليبيا\n\n" + BUY_NOTE, [
-      { title: "🛒 افتح موقع شي إن", url: SHEIN_SITE },
-    ]),
-  ];
+  return [buttonMsg(
+    "🛒 كيف تطلب من شي إن عبر ترند — خطوة بخطوة:\n\n" +
+    "1️⃣ في تطبيق شي إن، افتح سلتك\n" +
+    "2️⃣ اضغط «مشاركة» (Share) وانسخ رابط السلة\n" +
+    "3️⃣ ألصق الرابط هنا 👈 نحسب لك السعر بالدينار توا\n" +
+    "4️⃣ تحدّد الكميات وتكمل الدفع في الموقع\n" +
+    "5️⃣ نشتري السلة ونشحنها لك لليبيا 🚚\n\n" +
+    BUY_NOTE,
+    [{ title: "🛒 افتح موقع الطلب", url: SHEIN_SITE }],
+  )];
 }
 
-async function humanFlow(pageId: string, psid: string): Promise<Record<string, unknown>[]> {
-  // Alert the staff through the store's own notifications (bell + phone push).
+// ── products ──────────────────────────────────────────────────────────────────
+const FILLER = /\b(شن|شنو|وش|شو|عندكم|عندك|عندكو|في|فيه|بكم|كم|سعر|أسعار|اسعار|ابي|أبي|ابغى|أبغى|نبي|حاب|حابب|ممكن|هل|لو|سمحت|من فضلك|تعطيني|ودي|اريد|أريد|ابحث)\b/gi;
+async function productSearch(text: string): Promise<Record<string, unknown>[]> {
+  const q = String(text || "").replace(FILLER, " ").replace(/[؟?.,!]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!q) return [];
   try {
+    const r = await fetch(`${SITE}/api/products?search=${encodeURIComponent(q)}&limit=10`, { cache: "no-store" });
+    const d = await r.json();
+    return Array.isArray(d) ? d : [];
+  } catch { return []; }
+}
+function productCards(prods: Record<string, unknown>[]) {
+  return cardsMsg(prods.slice(0, 10).map((p) => ({
+    title: String(p.name || "منتج"),
+    subtitle: p.price != null ? `${Number(p.price).toLocaleString("ar-LY")} د.ل` : undefined,
+    image: (p.image_url as string) || null, url: `${SITE}/products/${p.id}`,
+  })));
+}
+
+async function humanFlow(pageId: string, psid: string, token: string): Promise<Record<string, unknown>[]> {
+  // Log the request to the support inbox (admin panel) + alert staff.
+  try {
+    const prof = await getMessengerUser(psid, token);
+    await supabaseAdmin.from("messenger_support").upsert({
+      psid, page_id: pageId, name: prof?.name || null, last_text: "طلب التحدث مع موظف",
+      status: "open", updated_at: new Date().toISOString(),
+    }, { onConflict: "psid" });
     const { data: staff } = await supabaseAdmin.from("profiles").select("id").in("role", ["admin", "employee"]).limit(20);
     await Promise.all((staff || []).map((s) => notifyUser(s.id, {
       type: "support", important: true, tag: "fb-human",
       title: "💬 زبون في مسنجر يطلب موظفاً",
-      body: "افتح صندوق رسائل صفحة فيسبوك للرد على الزبون.",
-      link: "/admin",
+      body: `${prof?.name || "زبون"} — افتح «طلبات الدعم» في لوحة الإدارة للرد.`,
+      link: "/admin/support",
     }).catch(() => {})));
   } catch { /* best effort */ }
-  return [textMsg("تم تنبيه فريق ترند ✅\nحيردّ عليك موظف هنا في أقرب وقت ضمن أوقات العمل 🕒\nوتقدر تكمل معي للأسئلة السريعة أو حساب سلة شي إن.")];
+  return [textMsg(
+    "تمام، نبّهت فريق ترند ✅\n\n" +
+    "👨‍💼 موظف حيردّ عليك هنا بأقرب وقت ضمن أوقات العمل 🕒\n\n" +
+    "وأنا باقي معاك — تقدر تسألني أو تحسب سلة شي إن في أي وقت 🤝")];
 }
 
 async function aiAnswer(text: string): Promise<Record<string, unknown>[]> {
@@ -165,44 +235,26 @@ async function aiAnswer(text: string): Promise<Record<string, unknown>[]> {
       body: JSON.stringify({ messages: [{ role: "user", content: text.slice(0, 500) }] }),
     });
     const d = await r.json();
-    const reply = String(d?.reply || "ممكن توضّح أكثر؟ أو اختر من الأزرار 👇").slice(0, 1200);
-    const out: Record<string, unknown>[] = [{ text: reply }];
-    const prods = Array.isArray(d?.products) ? d.products : [];
-    if (prods.length) {
-      out.push(cardsMsg(prods.map((p: Record<string, unknown>) => ({
-        title: String(p.name || "منتج"),
-        subtitle: p.price != null ? `${Number(p.price).toLocaleString("ar-LY")} د.ل${p.inStock === false ? " · غير متوفر" : ""}` : undefined,
-        image: (p.image_url as string) || null,
-        url: `${SITE}/products/${p.id}`,
-      }))));
-      out.push(textMsg(BUY_NOTE));
-    } else if (d?.page?.href && PAGES[d.page.href]) {
-      out.push(buttonMsg("افتح الصفحة المناسبة 👇", [{ title: d.page.label || "افتح", url: `${SITE}${d.page.href}` }]));
-    } else {
-      out[out.length - 1] = textMsg(reply);
+    if (r.ok && d?.reply) {
+      const out: Record<string, unknown>[] = [textMsg(String(d.reply).slice(0, 1200), false)];
+      const prods = Array.isArray(d.products) ? d.products : [];
+      if (prods.length) { out.push(productCards(prods)); out.push(textMsg(BUY_NOTE)); return out; }
+      const ps = await productSearch(text);
+      if (ps.length) { out.push(productCards(ps)); out.push(textMsg(BUY_NOTE)); return out; }
+      if (d.page?.href && PAGES[d.page.href]) out.push(buttonMsg("افتح الصفحة المناسبة 👇", [{ title: d.page.label || "افتح", url: `${SITE}${d.page.href}` }]));
+      else out[out.length - 1] = textMsg(String(d.reply).slice(0, 1200));
+      return out;
     }
-    return out;
+    throw new Error("ai");
   } catch {
-    return [textMsg("صار خلل بسيط 🙏 عاود بعد شوية أو اختر «موظف».")];
+    // Reliable fallback — never show a bare error.
+    const ps = await productSearch(text);
+    if (ps.length) return [textMsg("لقيتلك هذي من منتجاتنا 👇", false), productCards(ps), textMsg(BUY_NOTE)];
+    return [buttonMsg(
+      "حاضر 🙏 تقدر تتصفح منتجاتنا كاملة من الموقع، أو اختر «موظف» ونساعدك فوراً:",
+      [{ title: "📦 تصفّح المنتجات", url: `${SITE}/products` }],
+    ), textMsg("تحب نوصّلك بموظف؟ اضغط 👨‍💼 موظف.")];
   }
-}
-
-/** Does this text contain a SHEIN cart link / code? (used by the comment feature) */
-export function hasSheinLink(text: string): boolean { return SHEIN_RE.test(String(text || "")); }
-export function firstSheinLink(text: string): string | null { const m = String(text || "").match(SHEIN_RE); return m ? m[0] : null; }
-
-/**
- * TREND-only feature: a customer drops a SHEIN cart link in a COMMENT on an enabled post;
- * we price it and send the result privately in Messenger (with a "complete on the site" button).
- * Returns true if a private quote was sent.
- */
-export async function sheinCommentReply(pageId: string, commentId: string, link: string, pageToken: string): Promise<boolean> {
-  try {
-    await sendCommentReply(pageId, commentId, { text: "📩 وصلنا رابط سلتك! جاري حسابها الآن… ⏳" }, pageToken).catch(() => {});
-    const out = await sheinQuote(link);
-    for (const m of out) await sendCommentReply(pageId, commentId, m, pageToken).catch(() => {});
-    return true;
-  } catch { return false; }
 }
 
 // ── router ──────────────────────────────────────────────────────────────────
@@ -214,23 +266,21 @@ export async function handleMessengerEvent(pageId: string, psid: string, text: s
   await sendMessengerAction(pageId, psid, "mark_seen", token);
   await sendMessengerAction(pageId, psid, "typing_on", token);
 
-  // SHEIN link → its own flow (sends its own waiting + messages)
-  if (SHEIN_RE.test(msg)) { await sheinFlow(pageId, psid, token, msg); return; }
+  if (SHEIN_RE.test(msg)) { await sheinFlowDM(pageId, psid, token, msg); return; }
 
-  let replies: Record<string, unknown>[];
   const has = (...k: string[]) => k.some((w) => msg.includes(w));
-
-  if (P === "HUMAN" || has("موظف", "بشري", "مساعدة مباشرة", "اكلم", "أكلم", "حد يرد", "شكوى")) replies = await humanFlow(pageId, psid);
+  let replies: Record<string, unknown>[];
+  if (P === "HUMAN" || has("موظف", "بشري", "اكلم", "أكلم", "حد يرد", "شكوى", "مساعدة مباشرة")) replies = await humanFlow(pageId, psid, token);
   else if (P === "SHEIN") replies = sheinHowToMsg();
-  else if (P === "SHOP") replies = [buttonMsg("تصفّح منتجات محل ترند — هواتف، لابتوبات، إكسسوارات والمزيد:", [{ title: "📦 المتجر", url: `${SITE}/products` }])];
-  else if (P === "INFO" || has("مواعيد", "اوقات", "أوقات", "ساعات", "دوام", "فرع", "فروع", "عنوان", "وين", "موقعكم", "تواصل", "رقم", "اتصال")) {
+  else if (P === "SHOP") replies = [buttonMsg("تفضّل تصفّح منتجات محل ترند 📦\nهواتف · لابتوبات · إكسسوارات والمزيد:", [{ title: "📦 المتجر", url: `${SITE}/products` }])];
+  else if (P === "INFO" || has("مواعيد", "اوقات", "أوقات", "ساعات", "دوام", "فرع", "فروع", "عنوان", "وين", "موقعكم", "تواصل", "اتصال")) {
     let branches: { name?: string; phone?: string; addrAr?: string }[] = [];
     try { const { data } = await supabaseAdmin.from("store_settings").select("data").eq("id", 1).single();
       branches = Array.isArray(data?.data?.branches) ? data.data.branches : []; } catch { /* none */ }
     replies = infoMsg(branches);
   }
   else if (has("تسجيل", "حساب جديد", "انشاء حساب", "إنشاء حساب", "اشتراك", "اسجل", "أسجل")) replies = registerMsg();
-  else if (has("شي ان", "شي إن", "شين", "shein") && has("كيف", "طريقة", "ازاي", "ابي اطلب", "أبي اطلب", "اطلب")) replies = sheinHowToMsg();
+  else if (has("shein", "شي ان", "شي إن", "شين") && has("كيف", "طريقة", "ازاي", "اطلب")) replies = sheinHowToMsg();
   else if (!msg || P === "GET_STARTED" || P === "HELP" || GREET_RE.test(msg)) replies = welcome();
   else replies = await aiAnswer(msg);
 

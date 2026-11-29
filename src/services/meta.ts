@@ -607,15 +607,26 @@ export async function setupMessengerProfile(pageToken: string): Promise<void> {
   );
 }
 
-/** Send any Send-API message (text or template) as a PRIVATE reply to a comment. */
+/** Send a PRIVATE reply to a comment. Returns the recipient (PSID) so follow-up
+ * messages can continue the thread by id (a comment_id reply is allowed only once). */
 export async function sendCommentReply(
   pageId: string,
   commentId: string,
   message: Record<string, unknown>,
   pageToken: string,
-): Promise<void> {
-  await graph(`${pageId}/messages`, "POST",
-    { recipient: { comment_id: commentId }, messaging_type: "RESPONSE", message }, pageToken);
+): Promise<{ recipient_id?: string } | null> {
+  try {
+    const r = await graph<{ recipient_id?: string; message_id?: string }>(
+      `${pageId}/messages`, "POST",
+      { recipient: { comment_id: commentId }, messaging_type: "RESPONSE", message }, pageToken);
+    return r || null;
+  } catch { return null; }
+}
+
+/** Public profile (name) of a Messenger user, for the support inbox. */
+export async function getMessengerUser(psid: string, pageToken: string): Promise<{ name?: string } | null> {
+  try { return await graph<{ name?: string }>(`${psid}?fields=name`, "GET", undefined, pageToken); }
+  catch { return null; }
 }
 
 /** Subscribe the page to the webhook fields the store needs: comments (feed) AND the inbox. */
