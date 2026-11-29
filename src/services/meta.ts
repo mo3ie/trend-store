@@ -563,6 +563,37 @@ export async function sendPrivateReply(
   }
 }
 
+/**
+ * Messenger Send API — reply to a person in the page inbox (the assistant bot).
+ * `message` is a raw Send-API message object: { text } or { attachment:{...} }, and
+ * may carry quick_replies. messaging_type RESPONSE is valid inside the 24h window.
+ */
+export async function sendMessengerMessage(
+  pageId: string,
+  psid: string,
+  message: Record<string, unknown>,
+  pageToken: string,
+): Promise<void> {
+  await graph(
+    `${pageId}/messages`,
+    "POST",
+    { recipient: { id: psid }, messaging_type: "RESPONSE", message },
+    pageToken,
+  );
+}
+
+/** A typing indicator / mark-seen, so the person sees the bot "reacting" at once. */
+export async function sendMessengerAction(
+  pageId: string,
+  psid: string,
+  action: "mark_seen" | "typing_on" | "typing_off",
+  pageToken: string,
+): Promise<void> {
+  try {
+    await graph(`${pageId}/messages`, "POST", { recipient: { id: psid }, sender_action: action }, pageToken);
+  } catch { /* cosmetic */ }
+}
+
 // Subscribes a Page to this app's webhooks (feed field → comments). Must be called
 // once per page with a PAGE access token before comment events are delivered.
 export async function subscribePageToWebhook(pageId: string, pageToken: string): Promise<void> {
