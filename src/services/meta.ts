@@ -651,6 +651,44 @@ export async function sendMessengerAction(
   } catch { /* cosmetic */ }
 }
 
+// ── WhatsApp Cloud API ───────────────────────────────────────────────────────
+// A WhatsApp Business number registered on the Cloud API. Token = a system-user token
+// with whatsapp_business_messaging; phoneNumberId = the number's Cloud-API id.
+const WA_TOKEN = cleanEnv(process.env.WHATSAPP_TOKEN) || SYS_TOKEN;
+
+type WaButton = { id: string; title: string };
+
+export async function sendWhatsappText(phoneNumberId: string, to: string, text: string, token = WA_TOKEN): Promise<void> {
+  await graph(`${phoneNumberId}/messages`, "POST", {
+    messaging_product: "whatsapp", to, type: "text",
+    text: { body: text.slice(0, 4096), preview_url: true },
+  }, token);
+}
+
+export async function sendWhatsappButtons(phoneNumberId: string, to: string, body: string, buttons: WaButton[], token = WA_TOKEN): Promise<void> {
+  await graph(`${phoneNumberId}/messages`, "POST", {
+    messaging_product: "whatsapp", to, type: "interactive",
+    interactive: {
+      type: "button",
+      body: { text: body.slice(0, 1024) },
+      action: { buttons: buttons.slice(0, 3).map((b) => ({ type: "reply", reply: { id: b.id, title: b.title.slice(0, 20) } })) },
+    },
+  }, token);
+}
+
+export async function sendWhatsappImage(phoneNumberId: string, to: string, imageUrl: string, caption?: string, token = WA_TOKEN): Promise<void> {
+  await graph(`${phoneNumberId}/messages`, "POST", {
+    messaging_product: "whatsapp", to, type: "image",
+    image: { link: imageUrl, ...(caption ? { caption: caption.slice(0, 1024) } : {}) },
+  }, token);
+}
+
+export async function markWhatsappRead(phoneNumberId: string, messageId: string, token = WA_TOKEN): Promise<void> {
+  try {
+    await graph(`${phoneNumberId}/messages`, "POST", { messaging_product: "whatsapp", status: "read", message_id: messageId }, token);
+  } catch { /* cosmetic */ }
+}
+
 // Subscribes a Page to this app's webhooks (feed field → comments). Must be called
 // once per page with a PAGE access token before comment events are delivered.
 export async function subscribePageToWebhook(pageId: string, pageToken: string): Promise<void> {

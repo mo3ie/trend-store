@@ -89,14 +89,17 @@ function welcome() {
 }
 
 // ── SHEIN quote → a list of message objects (sent by DM or by comment thread) ──
-async function quoteMessages(link: string): Promise<Record<string, unknown>[]> {
+// Channel-agnostic SHEIN cart quote: reads the shared cart, converts to LYD, and saves a
+// printable voucher. Both the Messenger and WhatsApp bots render from this one result.
+export type QuoteResult = { ok: boolean; message?: string; items: Record<string, unknown>[]; itemCount: number; price: string; voucherUrl: string | null };
+export async function buildQuote(link: string): Promise<QuoteResult> {
   try {
     const r = await fetch(`${SHEIN_SITE}/api/resolve-cart`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: link }),
     });
     const d = await r.json();
     if (!d?.success || !Array.isArray(d.items) || !d.items.length) {
-      return [textMsg(d?.message || "ما قدرت نقرا هالسلة 🙏\nتأكد إنه رابط سلة مشتركة من شي إن وأعد إرساله، أو اختر «موظف» ونساعدك.")];
+      return { ok: false, message: d?.message || "ما قدرت نقرا هالسلة 🙏\nتأكد إنه رابط سلة مشتركة من شي إن وأعد إرساله، أو اختر «موظف» ونساعدك.", items: [], itemCount: 0, price: "", voucherUrl: null };
     }
     let lyd: number | null = null;
     try {
@@ -104,11 +107,6 @@ async function quoteMessages(link: string): Promise<Record<string, unknown>[]> {
       const rate = Number(s?.exchange_rate); const comm = Number.isFinite(Number(s?.profit_rate)) ? Number(s!.profit_rate) / 100 : 0.01;
       if (rate > 0) lyd = Math.round(Number(d.estimatedPrice) * (1 + comm) * rate);
     } catch { /* show USD */ }
-    const cards = d.items.slice(0, 10).map((i: Record<string, unknown>) => ({
-      title: String(i.name || "منتج").slice(0, 80),
-      subtitle: `${i.variant ? String(i.variant) + " · " : ""}$${i.unitSaleUsd}`,
-      image: (i.image as string) || null, url: SHEIN_SITE, btn: "اطلبها الآن",
-    }));
     const price = lyd != null ? `${lyd.toLocaleString("ar-LY")} د.ل` : `$${d.estimatedPrice}`;
     // Save a printable voucher (قسيمة) the customer can open and save as PDF.
     let voucherUrl: string | null = null;
@@ -120,16 +118,27 @@ async function quoteMessages(link: string): Promise<Record<string, unknown>[]> {
       await supabaseAdmin.from("shein_vouchers").insert({ token, data: { items, itemCount: d.itemCount, priceLyd: lyd, priceText: price } });
       voucherUrl = `${SITE}/voucher/${token}`;
     } catch { /* voucher optional */ }
-    const buyButtons = [{ title: "✅ أكمل الطلب", url: SHEIN_SITE }];
-    if (voucherUrl) buyButtons.push({ title: "🧾 احفظ القسيمة", url: voucherUrl });
-    return [
-      { text: fillVars(TPL.quoteSummary, { count: d.itemCount, price }) },
-      cardsMsg(cards),
-      buttonMsg(`${TPL.buySteps}\n\n${TPL.buyNote}`, buyButtons),
-    ];
+    return { ok: true, items: d.items, itemCount: Number(d.itemCount) || d.items.length, price, voucherUrl };
   } catch {
-    return [textMsg("خدمة التسعير مزحومة شوية 🙏\nجرّب بعد دقيقة، أو اختر «موظف» ونكمّل معاك.")];
+    return { ok: false, message: "خدمة التسعير مزحومة شوية 🙏\nجرّب بعد دقيقة، أو اختر «موظف» ونكمّل معاك.", items: [], itemCount: 0, price: "", voucherUrl: null };
   }
+}
+
+async function quoteMessages(link: string): Promise<Record<string, unknown>[]> {
+  const q = await buildQuote(link);
+  if (!q.ok) return [textMsg(q.message || "ما قدرت نقرا هالسلة 🙏")];
+  const cards = q.items.slice(0, 10).map((i: Record<string, unknown>) => ({
+    title: String(i.name || "منتج").slice(0, 80),
+    subtitle: `${i.variant ? String(i.variant) + " · " : ""}$${i.unitSaleUsd}`,
+    image: (i.image as string) || null, url: SHEIN_SITE, btn: "اطلبها الآن",
+  }));
+  const buyButtons = [{ title: "✅ أكمل الطلب", url: SHEIN_SITE }];
+  if (q.voucherUrl) buyButtons.push({ title: "🧾 احفظ القسيمة", url: q.voucherUrl });
+  return [
+    { text: fillVars(TPL.quoteSummary, { count: q.itemCount, price: q.price }) },
+    cardsMsg(cards),
+    buttonMsg(`${TPL.buySteps}\n\n${TPL.buyNote}`, buyButtons),
+  ];
 }
 
 // DM flow: we already have the PSID.
@@ -211,7 +220,7 @@ const CAT_MAP: [RegExp, string][] = [
   [/بلايستيشن|بلاي ستيشن|بلاي|سوني|playstation|\bps[0-9]\b|يد تحكم|دراع/i, "بلايستيشن"],
   [/سماع|شاحن|كفر|جراب|اكسسوار|إكسسوار|كيبل|وصلة|باور|سلك|حامل/i, "إكسسوارات"],
 ];
-async function fetchProducts(qs: string): Promise<Record<string, unknown>[]> {
+export async function fetchProducts(qs: string): Promise<Record<string, unknown>[]> {
   try { const r = await fetch(`${SITE}/api/products?${qs}`, { cache: "no-store" }); const d = await r.json(); return Array.isArray(d) ? d : []; } catch { return []; }
 }
 function priceRangeOf(text: string): { min: number | null; max: number | null } {
@@ -233,7 +242,7 @@ const BRAND_MAP: [RegExp, string][] = [
   [/تكنو|tecno/i, "tecno"], [/نوكيا|nokia/i, "nokia"],
 ];
 // Product intent → cards (works WITHOUT the AI). Returns the found products + the brand/category asked.
-async function productReply(text: string): Promise<{ prods: Record<string, unknown>[]; brand: string | null; cat: string | null }> {
+export async function productReply(text: string): Promise<{ prods: Record<string, unknown>[]; brand: string | null; cat: string | null }> {
   let brand: string | null = null;
   for (const [re, kw] of BRAND_MAP) if (re.test(text)) { brand = kw; break; }
   let cat: string | null = null;

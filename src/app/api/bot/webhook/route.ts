@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { verifyWebhookSignature, replyToComment } from "@/services/meta";
 import { processComment, type CommentEvent } from "@/services/botEngine";
 import { handleMessengerEvent, hasSheinLink, firstSheinLink, sheinCommentReply, getLivePageToken } from "@/services/messengerBot";
+import { handleWhatsappEvent } from "@/services/whatsappBot";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const maxDuration = 60;
@@ -38,6 +39,49 @@ export async function POST(req: NextRequest) {
     body = JSON.parse(raw);
   } catch {
     return NextResponse.json({ ok: true }); // ACK malformed bodies so Meta stops retrying
+  }
+
+  // ── WhatsApp Cloud API events (the WhatsApp bot) ────────────────────────────
+  // Same signed callback; WhatsApp arrives as object "whatsapp_business_account" with
+  // entry[].changes[].value.messages[]. Status/delivery receipts have no `messages`.
+  if (body.object === "whatsapp_business_account") {
+    type WaValue = {
+      metadata?: { phone_number_id?: string };
+      contacts?: { profile?: { name?: string } }[];
+      messages?: Array<{
+        from?: string; id?: string; type?: string;
+        text?: { body?: string };
+        interactive?: { button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string } };
+        button?: { text?: string; payload?: string };
+      }>;
+    };
+    const waJobs: { phoneNumberId: string; from: string; text: string; name: string | null; id?: string; buttonId?: string }[] = [];
+    for (const entry of body.entry || []) {
+      for (const change of entry.changes || []) {
+        if (change.field !== "messages") continue;
+        const v = change.value as unknown as WaValue;
+        const phoneNumberId = v?.metadata?.phone_number_id;
+        if (!phoneNumberId || !Array.isArray(v?.messages)) continue;
+        const name = v.contacts?.[0]?.profile?.name || null;
+        for (const msg of v.messages) {
+          if (!msg.from) continue;
+          let text = "", buttonId: string | undefined;
+          if (msg.type === "interactive") {
+            const br = msg.interactive?.button_reply || msg.interactive?.list_reply;
+            buttonId = br?.id; text = br?.title || "";
+          } else if (msg.type === "button") {
+            text = msg.button?.text || ""; buttonId = msg.button?.payload;
+          } else {
+            text = msg.text?.body || "";
+          }
+          waJobs.push({ phoneNumberId: String(phoneNumberId), from: String(msg.from), text: String(text), name, id: msg.id, buttonId });
+        }
+      }
+    }
+    if (waJobs.length) {
+      after(async () => { for (const j of waJobs) await handleWhatsappEvent(j.phoneNumberId, j.from, j.text, j.name, j.id, j.buttonId).catch(() => {}); });
+    }
+    return NextResponse.json({ ok: true });
   }
 
   if (body.object !== "page") return NextResponse.json({ ok: true });
