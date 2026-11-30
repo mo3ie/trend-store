@@ -7,7 +7,19 @@
 // Returns the model's text, or throws. `hasAI()` reports whether any provider is
 // configured (callers 503 / fall back when not).
 
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+
 type Provider = "groq" | "cerebras" | "gemini" | "deepseek" | "anthropic";
+
+// Fire-and-forget token accounting (for the admin usage counter). Handles OpenAI-style
+// (prompt_tokens/completion_tokens), Gemini (usageMetadata), and Anthropic (input/output).
+function logUsage(provider: Provider, model: string, u: Record<string, unknown> | undefined) {
+  const n = (...ks: string[]) => { for (const k of ks) { const v = Number((u || {})[k]); if (v) return v; } return 0; };
+  const pt = n("prompt_tokens", "promptTokenCount", "input_tokens");
+  const ct = n("completion_tokens", "candidatesTokenCount", "output_tokens");
+  if (!pt && !ct) return;
+  try { supabaseAdmin.from("ai_usage_log").insert({ provider, model, prompt_tokens: pt, completion_tokens: ct }).then(undefined, () => {}); } catch { /* best-effort */ }
+}
 
 // All configured providers, in cost/preference order. aiComplete tries them in turn so a
 // bad key / rate limit / outage on one falls through to the next instead of failing.
@@ -80,9 +92,9 @@ async function callProvider(p: { provider: Provider; key: string }, params: AIPa
           cache: "no-store",
         });
         if (!res.ok) { lastErr = new Error(`groq_${res.status}_${model}`); if (res.status === 429) break; continue; }
-        const data = await res.json() as { choices?: Array<{ message?: { content?: string } }> };
+        const data = await res.json() as { choices?: Array<{ message?: { content?: string } }>; usage?: Record<string, unknown> };
         const txt = (data.choices?.[0]?.message?.content || "").trim();
-        if (txt) return txt;
+        if (txt) { logUsage("groq", model, data.usage); return txt; }
         lastErr = new Error(`groq_empty_${model}`);
       } catch (e) { lastErr = e instanceof Error ? e : new Error("groq_err"); }
     }
@@ -106,9 +118,9 @@ async function callProvider(p: { provider: Provider; key: string }, params: AIPa
           signal: AbortSignal.timeout(20000),
         });
         if (!res.ok) { lastErr = new Error(`${p.provider}_${res.status}_${model}`); if (res.status === 401 || res.status === 403) break; continue; }
-        const data = await res.json() as { choices?: Array<{ message?: { content?: string } }> };
+        const data = await res.json() as { choices?: Array<{ message?: { content?: string } }>; usage?: Record<string, unknown> };
         const text = (data.choices?.[0]?.message?.content || "").trim();
-        if (text) return text;
+        if (text) { logUsage(p.provider, model, data.usage); return text; }
         lastErr = new Error(`${p.provider}_empty_${model}`);
       } catch (e) { lastErr = e instanceof Error ? e : new Error(`${p.provider}_err`); }
     }
@@ -137,9 +149,9 @@ async function callProvider(p: { provider: Provider; key: string }, params: AIPa
           signal: AbortSignal.timeout(12000), // don't let a slow/overloaded model hang the bot
         });
         if (!res.ok) { lastErr = new Error(`gemini_${res.status}_${model}`); if (res.status === 401 || res.status === 403) break; continue; }
-        const data = await res.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+        const data = await res.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; usageMetadata?: Record<string, unknown> };
         const text = (data.candidates?.[0]?.content?.parts || []).map((x) => x.text || "").join("").trim();
-        if (text) return text;
+        if (text) { logUsage("gemini", model, data.usageMetadata); return text; }
         lastErr = new Error(`gemini_empty_${model}`);
       } catch (e) { lastErr = e instanceof Error ? e : new Error("gemini_err"); }
     }
@@ -158,7 +170,8 @@ async function callProvider(p: { provider: Provider; key: string }, params: AIPa
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`anthropic_${res.status}`);
-  const data = await res.json() as { content?: Array<{ type: string; text?: string }> };
+  const data = await res.json() as { content?: Array<{ type: string; text?: string }>; usage?: Record<string, unknown> };
+  logUsage("anthropic", model, data.usage);
   return (data.content || []).filter((b) => b.type === "text").map((b) => b.text || "").join("").trim();
 }
 
