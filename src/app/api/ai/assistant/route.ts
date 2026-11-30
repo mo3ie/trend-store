@@ -94,18 +94,25 @@ export async function POST(req: NextRequest) {
   // to English so they match the catalog), and — when the customer named a price range —
   // the in-stock products actually inside that range, listed first.
   let list = shortlist(catalog, normalizeBrands(context), 30);
+  // Detect the device type the customer named (Arabic category words don't keyword-match the
+  // English product names, so the shortlist alone misses them).
+  const catWord = /هاتف|هواتف|تلفون|موبايل|جوال|phone|ايفون|سامسونج|نوكيا|شاومي|هونر|ريلمي|اوبو/i.test(context) ? "هواتف"
+    : /لابتوب|حاسوب|كمبيوتر|laptop|notebook/i.test(context) ? "لابتوبات"
+    : /بلايستيشن|بلاي ستيشن|سوني|playstation/i.test(context) ? "بلايستيشن"
+    : /سماع|شاحن|اكسسوار|إكسسوار|كفر|جراب|كيبل/i.test(context) ? "إكسسوارات" : null;
   const range = parsePriceRange(context);
   if (range.min != null || range.max != null) {
     // Honour a stated device type inside the range (so "هاتف من 1000 لـ 3000" = phones only).
-    const catWord = /هاتف|هواتف|تلفون|موبايل|جوال|phone|ايفون|سامسونج|نوكيا|شاومي|هونر|ريلمي|اوبو/i.test(context) ? "هواتف"
-      : /لابتوب|حاسوب|كمبيوتر|laptop|notebook/i.test(context) ? "لابتوبات"
-      : /بلايستيشن|بلاي ستيشن|سوني|playstation/i.test(context) ? "بلايستيشن"
-      : /سماع|شاحن|اكسسوار|إكسسوار|كفر|جراب|كيبل/i.test(context) ? "إكسسوارات" : null;
     const inRange = catalog
       .filter((p) => p.inStock && p.price > 0 && (range.min == null || p.price >= range.min) && (range.max == null || p.price <= range.max) && (!catWord || p.category === catWord))
       .sort((a, b) => a.price - b.price).slice(0, 30);
     const seen = new Set(inRange.map((p) => p.id));
     list = [...inRange, ...list.filter((p) => !seen.has(p.id))].slice(0, 30);
+  } else if (catWord) {
+    // Category query without a price range → surface that category's in-stock items first.
+    const inCat = catalog.filter((p) => p.inStock && p.category === catWord).sort((a, b) => a.price - b.price).slice(0, 20);
+    const seen = new Set(inCat.map((p) => p.id));
+    list = [...inCat, ...list.filter((p) => !seen.has(p.id))].slice(0, 30);
   }
   const listText = list
     .map((p) => `${p.id} | ${p.name} | ${p.category} | ${p.price} د.ل | ${p.inStock ? "متوفر" : "غير متوفر"}`)
