@@ -138,8 +138,7 @@ ${status}
 
     const page = typeof out.page === "string" && PAGES[out.page] ? { href: out.page, label: PAGES[out.page] } : null;
     return NextResponse.json({ reply: String(out.reply || "").slice(0, 1500), products, action, page });
-  } catch (e) {
-    // _diag carries only the provider error CODE (e.g. "gemini_400"), never the key — temporary.
-    return NextResponse.json({ reply: "صار خلل بسيط، عاود بعد شوية.", products: [], _diag: String((e as Error)?.message || "").slice(0, 160) }, { status: 502 });
+  } catch {
+    return NextResponse.json({ reply: "صار خلل بسيط، عاود بعد شوية.", products: [] }, { status: 502 });
   }
 }

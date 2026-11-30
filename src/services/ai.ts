@@ -86,7 +86,7 @@ async function callProvider(p: { provider: Provider; key: string }, params: AIPa
     // that answers. Only a real auth failure (401/403) stops the chain.
     const models = [...new Set([
       ...(process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : []),
-      "gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.0-flash-001", "gemini-1.5-flash", "gemini-flash-latest",
+      "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash", "gemini-1.5-flash",
     ])];
     let lastErr: Error | null = null;
     for (const model of models) {
@@ -100,6 +100,7 @@ async function callProvider(p: { provider: Provider; key: string }, params: AIPa
             generationConfig: { maxOutputTokens: maxTokens, temperature },
           }),
           cache: "no-store",
+          signal: AbortSignal.timeout(12000), // don't let a slow/overloaded model hang the bot
         });
         if (!res.ok) { lastErr = new Error(`gemini_${res.status}_${model}`); if (res.status === 401 || res.status === 403) break; continue; }
         const data = await res.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
