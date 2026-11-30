@@ -82,20 +82,33 @@ async function callProvider(p: { provider: Provider; key: string }, params: AIPa
   }
 
   if (p.provider === "gemini") {
-    const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(p.key)}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: params.system }] },
-        contents: [{ role: "user", parts: [{ text: params.user }] }],
-        generationConfig: { maxOutputTokens: maxTokens, temperature },
-      }),
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error(`gemini_${res.status}`);
-    const data = await res.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
-    return (data.candidates?.[0]?.content?.parts || []).map((x) => x.text || "").join("").trim();
+    // Model names vary by key/region (a wrong one 404s), so try a chain and keep the first
+    // that answers. Only a real auth failure (401/403) stops the chain.
+    const models = [...new Set([
+      ...(process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : []),
+      "gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.0-flash-001", "gemini-1.5-flash", "gemini-flash-latest",
+    ])];
+    let lastErr: Error | null = null;
+    for (const model of models) {
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(p.key)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: params.system }] },
+            contents: [{ role: "user", parts: [{ text: params.user }] }],
+            generationConfig: { maxOutputTokens: maxTokens, temperature },
+          }),
+          cache: "no-store",
+        });
+        if (!res.ok) { lastErr = new Error(`gemini_${res.status}_${model}`); if (res.status === 401 || res.status === 403) break; continue; }
+        const data = await res.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+        const text = (data.candidates?.[0]?.content?.parts || []).map((x) => x.text || "").join("").trim();
+        if (text) return text;
+        lastErr = new Error(`gemini_empty_${model}`);
+      } catch (e) { lastErr = e instanceof Error ? e : new Error("gemini_err"); }
+    }
+    throw lastErr || new Error("gemini_failed");
   }
 
   // anthropic
