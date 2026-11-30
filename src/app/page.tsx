@@ -228,12 +228,6 @@ export default function Home() {
             </div>
           </section>
 
-          <DiagnoseShowcase />
-
-          <DailyGift />
-
-          <PromoBanner products={products} />
-
           <section>
             <div className="section-h"><h2>{t("الأقسام", "Categories")}</h2></div>
             <div className="cats" style={{ marginTop: 13 }}>
@@ -242,6 +236,12 @@ export default function Home() {
               ); })}
             </div>
           </section>
+
+          <DiagnoseShowcase />
+
+          <DailyGift />
+
+          <PromoBanner products={products} />
 
           <section>
             <div className="section-h"><h2>{t("خدماتنا", "Our services")}</h2></div>
