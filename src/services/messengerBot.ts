@@ -353,11 +353,13 @@ async function aiAnswer(text: string, history: { role: string; content: string }
   } catch { /* AI down */ }
 
   if (aiOk && aiReply) {
-    // Prefer our own accurate catalog match (brand/category/price range) for the CARDS,
-    // and keep the AI's natural wording for the reply — the AI's own id picks can drift.
+    // Prefer our own accurate catalog match (brand/category/price range) for the CARDS.
+    // When we have real matches, use a clean intro instead of the AI's prose — a fallback
+    // model sometimes answers an apologetic "ما فهمت" that reads wrong next to product cards.
     const { prods } = await productReply(text);
-    if (prods.length) return [textMsg(aiReply, false), productCards(prods), textMsg(TPL.buyNote)];
-    if (aiProducts.length) return [textMsg(aiReply, false), productCards(aiProducts), textMsg(TPL.buyNote)];
+    const genericAi = /ما فهمت|ما فهمنا|وضّح|وضح طلبك|نعتذر|عذرا|عذرًا|كيف نقدر نساعد|كيف نساعد|ما المقصود/.test(aiReply);
+    if (prods.length) return [textMsg(genericAi ? "لقيتلك هذي اللي تناسب طلبك 👇" : aiReply, false), productCards(prods), textMsg(TPL.buyNote)];
+    if (aiProducts.length) return [textMsg(genericAi ? "لقيتلك هذي اللي تناسب طلبك 👇" : aiReply, false), productCards(aiProducts), textMsg(TPL.buyNote)];
     if (aiPage?.href && PAGES[aiPage.href]) return [textMsg(aiReply, false), buttonMsg("افتح الصفحة المناسبة 👇", [{ title: aiPage.label || "افتح", url: `${SITE}${aiPage.href}` }])];
     return [textMsg(aiReply)];
   }
