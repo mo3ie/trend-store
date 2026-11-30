@@ -7,16 +7,22 @@
 // Returns the model's text, or throws. `hasAI()` reports whether any provider is
 // configured (callers 503 / fall back when not).
 
-type Provider = "groq" | "gemini" | "anthropic";
+type Provider = "groq" | "cerebras" | "gemini" | "deepseek" | "anthropic";
 
-// All configured providers, in cost order. aiComplete tries them in turn so a bad
-// key / rate limit / outage on one falls through to the next instead of failing.
+// All configured providers, in cost/preference order. aiComplete tries them in turn so a
+// bad key / rate limit / outage on one falls through to the next instead of failing.
+// Groq (free) and Cerebras (free) first; then Gemini (free); then DeepSeek (cheap paid) and
+// Claude (paid) as reliable last resorts. Set any of these keys in the env to enable it.
 function configuredProviders(): { provider: Provider; key: string }[] {
   const list: { provider: Provider; key: string }[] = [];
   const groq = (process.env.GROQ_API_KEY || "").trim();
   if (groq) list.push({ provider: "groq", key: groq });
+  const cerebras = (process.env.CEREBRAS_API_KEY || "").trim();
+  if (cerebras) list.push({ provider: "cerebras", key: cerebras });
   const gemini = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "").trim();
   if (gemini) list.push({ provider: "gemini", key: gemini });
+  const deepseek = (process.env.DEEPSEEK_API_KEY || "").trim();
+  if (deepseek) list.push({ provider: "deepseek", key: deepseek });
   const anthropic = (process.env.ANTHROPIC_API_KEY || "").trim();
   if (anthropic) list.push({ provider: "anthropic", key: anthropic });
   return list;
@@ -79,6 +85,32 @@ async function callProvider(p: { provider: Provider; key: string }, params: AIPa
       } catch (e) { lastErr = e instanceof Error ? e : new Error("groq_err"); }
     }
     throw lastErr || new Error("groq_failed");
+  }
+
+  // Cerebras (free, fast) and DeepSeek (cheap, reliable) are both OpenAI-compatible.
+  if (p.provider === "cerebras" || p.provider === "deepseek") {
+    const base = p.provider === "cerebras" ? "https://api.cerebras.ai/v1/chat/completions" : "https://api.deepseek.com/v1/chat/completions";
+    const models = p.provider === "cerebras"
+      ? [process.env.CEREBRAS_MODEL || "llama-3.3-70b", "llama3.1-8b"]
+      : [process.env.DEEPSEEK_MODEL || "deepseek-chat"];
+    let lastErr: Error | null = null;
+    for (const model of models) {
+      try {
+        const res = await fetch(base, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${p.key}` },
+          body: JSON.stringify({ model, max_tokens: maxTokens, temperature, messages: [{ role: "system", content: params.system }, { role: "user", content: params.user }] }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(20000),
+        });
+        if (!res.ok) { lastErr = new Error(`${p.provider}_${res.status}_${model}`); if (res.status === 401 || res.status === 403) break; continue; }
+        const data = await res.json() as { choices?: Array<{ message?: { content?: string } }> };
+        const text = (data.choices?.[0]?.message?.content || "").trim();
+        if (text) return text;
+        lastErr = new Error(`${p.provider}_empty_${model}`);
+      } catch (e) { lastErr = e instanceof Error ? e : new Error(`${p.provider}_err`); }
+    }
+    throw lastErr || new Error(`${p.provider}_failed`);
   }
 
   if (p.provider === "gemini") {
