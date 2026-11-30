@@ -17,12 +17,14 @@ function configuredProviders(): { provider: Provider; key: string }[] {
   const list: { provider: Provider; key: string }[] = [];
   const groq = (process.env.GROQ_API_KEY || "").trim();
   if (groq) list.push({ provider: "groq", key: groq });
+  // DeepSeek is cheap but reliable — put it right after Groq so when Groq's daily cap is hit
+  // the bot stays smart, instead of falling to the flaky free tiers first.
+  const deepseek = (process.env.DEEPSEEK_API_KEY || "").trim();
+  if (deepseek) list.push({ provider: "deepseek", key: deepseek });
   const cerebras = (process.env.CEREBRAS_API_KEY || "").trim();
   if (cerebras) list.push({ provider: "cerebras", key: cerebras });
   const gemini = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "").trim();
   if (gemini) list.push({ provider: "gemini", key: gemini });
-  const deepseek = (process.env.DEEPSEEK_API_KEY || "").trim();
-  if (deepseek) list.push({ provider: "deepseek", key: deepseek });
   const anthropic = (process.env.ANTHROPIC_API_KEY || "").trim();
   if (anthropic) list.push({ provider: "anthropic", key: anthropic });
   return list;
