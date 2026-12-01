@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutDashboard, Package, ShoppingBag, Users, Settings, LogOut, ChevronRight, Menu, X, Megaphone, Building2, Image as ImageIcon, Wrench, Bot, CreditCard, Zap, ShieldCheck, Gift, Store, Gamepad2, BarChart3, Cpu } from "lucide-react";
+import { LayoutDashboard, Package, ShoppingBag, Users, Settings, LogOut, ChevronRight, Menu, X, Megaphone, Building2, Image as ImageIcon, Wrench, Bot, CreditCard, Zap, ShieldCheck, Gift, Store, Gamepad2, BarChart3, Cpu, Sparkles } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -20,6 +20,7 @@ const allNavItems = [
   { label: "الصيانة",     icon: Wrench,            href: "/admin/maintenance", adminOnly: false },
   { label: "الإعلانات",   icon: Megaphone,        href: "/admin/ads",       adminOnly: false },
   { label: "بوت الرد",    icon: Bot,               href: "/admin/bot",       adminOnly: true  },
+  { label: "مناشير فيسبوك الذكية", icon: Sparkles, href: "/admin/fb-studio", adminOnly: true  },
   { label: "استهلاك الذكاء", icon: Cpu,            href: "/admin/ai-usage",  adminOnly: true  },
   { label: "الاشتراكات",  icon: CreditCard,        href: "/admin/subscriptions", adminOnly: true  },
   { label: "المظهر والتواصل", icon: ImageIcon,    href: "/admin/appearance", adminOnly: false },
