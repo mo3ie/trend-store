@@ -79,8 +79,8 @@ export async function PATCH(req: NextRequest) {
   }
 
   const tableName = table === "shein" ? "orders" : "store_orders";
-  const sel = isStore ? "user_id,status,payment_status,admin_log" : "user_id,status,payment_status";
-  const { data: before } = await supabaseAdmin.from(tableName).select(sel).eq("id", id).maybeSingle();
+  const { data: beforeRow } = await supabaseAdmin.from(tableName).select("*").eq("id", id).maybeSingle();
+  const before = beforeRow as { user_id?: string | null; status?: string; payment_status?: string; admin_log?: unknown[] } | null;
 
   // Record the action + note on store orders (who did what, when, and why).
   if (isStore) {
@@ -90,7 +90,7 @@ export async function PATCH(req: NextRequest) {
     if (status) entry.status = status;
     if (payment_status) entry.payment_status = payment_status;
     if (note) entry.note = note;
-    const log = Array.isArray((before as { admin_log?: unknown })?.admin_log) ? (before as { admin_log: unknown[] }).admin_log : [];
+    const log = Array.isArray(before?.admin_log) ? before.admin_log : [];
     updates.admin_log = [...log, entry].slice(-80);
     if (status === "rejected" || status === "cancelled") updates.reject_reason = note;
   }
