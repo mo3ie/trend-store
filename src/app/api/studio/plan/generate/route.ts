@@ -75,6 +75,9 @@ export async function POST(req: NextRequest) {
   // wins over the saved brand default, so the owner can write one campaign in
   // English without changing what their shop normally sounds like.
   const languageOverride = typeof body.language === "string" ? body.language.slice(0, 200).trim() : "";
+  // Variety: skip products already featured in posts from the last N days (0 = off).
+  // The UI offers buttons: أمس (1), أول أمس (2), هذا الأسبوع (7).
+  const excludeRecentDays = Math.max(0, Math.min(30, Number(body.excludeRecentDays) || 0));
 
   const [{ data: brand }, { data: products }, { data: memory }] = await Promise.all([
     supabaseAdmin.from("studio_brands").select("*").eq("user_id", user.id).eq("page_id", pageId).maybeSingle(),
@@ -103,6 +106,34 @@ export async function POST(req: NextRequest) {
   }
   if (items.length === 0) return NextResponse.json({ error: "أضف أصنافاً متوفّرة أولاً في الكتالوج" }, { status: 400 });
 
+  /*
+   * Variety across days: don't keep re-posting the same products.
+   *
+   * The in-plan "already used" list stops repeats WITHIN one generation, but each
+   * day the owner generated a fresh plan the model happily picked the same few
+   * products again. Here we look at the posts actually created in the last N days
+   * (any plan) and (a) drop those products from the catalog shown to the model when
+   * enough others remain, and (b) always name them in the avoid list as a backstop.
+   */
+  let catalogItems = items;
+  const recentAvoid: string[] = [];
+  if (excludeRecentDays > 0) {
+    const sinceIso = new Date(Date.now() - excludeRecentDays * 86400_000).toISOString();
+    const { data: recent } = await supabaseAdmin
+      .from("studio_posts").select("product_id, created_at, scheduled_for")
+      .eq("user_id", user.id).eq("page_id", pageId)
+      .or(`created_at.gte.${sinceIso},scheduled_for.gte.${sinceIso}`)
+      .limit(1000);
+    const recentIds = new Set((recent || []).map((r) => r.product_id).filter(Boolean));
+    if (recentIds.size) {
+      for (const p of items) if (recentIds.has(p.id)) recentAvoid.push(p.name);
+      const fresh = items.filter((p) => !recentIds.has(p.id));
+      // Only exclude if enough fresh products remain to build a plan; otherwise keep
+      // the full catalog (can't avoid what's almost all of it) but still avoid-list them.
+      if (fresh.length >= Math.min(items.length, Math.max(postsPerDay, 3))) catalogItems = fresh;
+    }
+  }
+
   const brandLines = [
     brand?.brand_name && `Store: ${brand.brand_name}`,
     brand?.tone && `Voice: ${brand.tone}`,
@@ -112,7 +143,7 @@ export async function POST(req: NextRequest) {
     brand?.hours && `Hours: ${brand.hours}`,
     brand?.extra && `Extra: ${brand.extra}`,
   ].filter(Boolean).join("\n");
-  const catalog = items.map((p) => `- ${p.name}${p.category ? ` [${p.category}]` : ""}${p.price_text ? ` — ${p.price_text}` : ""}`).join("\n");
+  const catalog = catalogItems.map((p) => `- ${p.name}${p.category ? ` [${p.category}]` : ""}${p.price_text ? ` — ${p.price_text}` : ""}`).join("\n");
 
   /*
    * The language the posts are written in.
@@ -147,7 +178,7 @@ export async function POST(req: NextRequest) {
     languageLine,
     "Design a plan of SHORT VERTICAL VIDEOS (9:16). Every item is a video to FILM, never a photo post.",
     `Produce EXACTLY ${n} videos.`,
-    avoid.length ? `These angles/products were already used earlier in the same plan — do NOT repeat them, find genuinely different ideas: ${avoid.join(" | ")}` : "",
+    avoid.length ? `Do NOT use these products/angles — they were already used in this plan or posted in the last few days; pick genuinely different ones: ${avoid.join(" | ")}` : "",
     types.length
       ? `Use ONLY these angles (rotate among them): ${types.join(" | ")}. The "type" field must be one of these (in Arabic).`
       : "Vary the angle: product reveal, before/after, unboxing, a common customer question answered, a price reveal, a quick how-to, a trend/duet idea.",
@@ -161,7 +192,7 @@ export async function POST(req: NextRequest) {
     "duration_sec: 12-30.",
     "caption: the description under the video, short, with ONE clear call to action and the price when relevant.",
     "IMPORTANT: on TikTok there are no automated private messages, so if the video is about a product, the PRICE must appear in the caption or the on-screen text — not left for a DM.",
-    "Only use products from the catalog. Pick the best product for each video.",
+    "Only use products from the catalog. COVER AS MANY DIFFERENT products as possible — rotate through the whole catalog; do NOT feature the same product in more than one video unless the catalog has fewer products than the number of videos.",
     "image_prompt: a short ENGLISH visual description for the COVER FRAME of the video (vertical, product-focused, well-lit). This one field is ALWAYS English — it feeds an image generator, it is never shown to a customer.",
     languageReminder,
     "Return ONLY JSON, no prose, exactly:",
@@ -173,7 +204,7 @@ export async function POST(req: NextRequest) {
     languageLine,
     "Design a Facebook content plan. Write engaging captions that sell without being pushy.",
     `Produce EXACTLY ${n} posts.`,
-    avoid.length ? `These angles/products were already used earlier in the same plan — do NOT repeat them, find genuinely different ideas: ${avoid.join(" | ")}` : "",
+    avoid.length ? `Do NOT use these products/angles — they were already used in this plan or posted in the last few days; pick genuinely different ones: ${avoid.join(" | ")}` : "",
     types.length
       ? `Use ONLY these post angles (rotate among them): ${types.join(" | ")}. The "type" field must be one of these (in Arabic).`
       : "Vary the angle: single-product highlight, offer/discount, bundle, tip/how-to, question/engagement, testimonial-style, new-arrival.",
@@ -181,7 +212,7 @@ export async function POST(req: NextRequest) {
     memory?.style ? `This owner's established STYLE/voice (keep to it): ${memory.style}` : "",
     memory?.notes ? `The owner's accumulated preferences over time (respect them): ${memory.notes}` : "",
     "Each caption: a strong hook, value, ONE clear call to action, the store's phone or link when relevant, and 2-5 fitting emojis.",
-    "Only use products from the catalog. Pick the best product(s) for each post.",
+    "Only use products from the catalog. COVER AS MANY DIFFERENT products as possible — rotate through the whole catalog; do NOT feature the same product in more than one post unless the catalog has fewer products than the number of posts.",
     "image_prompt: a short ENGLISH visual description to generate a photo for the post (product-focused, clean, well-lit). This one field is ALWAYS English — it feeds an image generator, it is never shown to a customer.",
     languageReminder,
     "Return ONLY JSON, no prose, exactly:",
@@ -189,7 +220,7 @@ export async function POST(req: NextRequest) {
   ].filter(Boolean).join(" ");
 
   const buildSystem = platform === "tiktok" ? tiktokSystem : metaSystem;
-  const userMsg = `STORE INFO:\n${brandLines || "(none)"}\n\nCATALOG (${items.length} items):\n${catalog}`;
+  const userMsg = `STORE INFO:\n${brandLines || "(none)"}\n\nCATALOG (${catalogItems.length} items):\n${catalog}`;
 
   /*
    * Generated in BATCHES, not in one call.
@@ -224,7 +255,7 @@ export async function POST(req: NextRequest) {
   for (const n of batches) {
     try {
       const text = await aiComplete({
-        system: buildSystem(n, used.slice(-18)),
+        system: buildSystem(n, [...recentAvoid.slice(0, 24), ...used.slice(-14)]),
         user: userMsg,
         // ~600 tokens per post plus room to think, instead of ~300 with no room.
         maxTokens: Math.max(4000, n * 700),
