@@ -30,6 +30,8 @@ type StoreOrder = {
   products?: Product[];
   user_id?: string;
   profiles?: { full_name?: string; phone?: string; email?: string };
+  reject_reason?: string | null;
+  admin_log?: { at: string; by?: string; status?: string; payment_status?: string; note?: string }[];
 };
 
 type SheinOrder = {
@@ -98,6 +100,7 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange, onC
   const [status, setStatus] = useState(order.status);
   const [saving, setSaving] = useState(false);
   const [payBusy, setPayBusy] = useState(false);
+  const [note, setNote] = useState("");
   const pay = order.payment_status || "pending";
 
   // Marking "paid" books the sale in the POS (DB trigger), so it asks first.
@@ -108,13 +111,18 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange, onC
     const r = await fetch("/api/admin/orders", {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token}` },
-      body: JSON.stringify({ table: "store", id: order.id, payment_status: next }),
+      body: JSON.stringify({ table: "store", id: order.id, payment_status: next, reason: note.trim() || undefined }),
     });
     setPayBusy(false);
-    if (r.ok) onPaymentChange(order.id, next); else alert("تعذّر تحديث حالة الدفع");
+    if (r.ok) { onPaymentChange(order.id, next); setNote(""); } else alert("تعذّر تحديث حالة الدفع");
   }
 
   async function save(next = status) {
+    // Refusing/cancelling needs a written reason (sent to the customer too).
+    if (["rejected", "cancelled"].includes(next) && !note.trim()) {
+      alert(next === "rejected" ? "اكتب سبب الرفض في مربع الملاحظة أولاً" : "اكتب سبب الإلغاء في مربع الملاحظة أولاً");
+      return;
+    }
     setSaving(true);
     const { data: { session } } = await supabase.auth.getSession();
     const r = await fetch("/api/admin/orders", {
@@ -123,17 +131,19 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange, onC
         "Content-Type": "application/json",
         Authorization: `Bearer ${session?.access_token}`,
       },
-      body: JSON.stringify({ table: "store", id: order.id, status: next }),
+      body: JSON.stringify({ table: "store", id: order.id, status: next, reason: note.trim() || undefined }),
     });
     setSaving(false);
-    if (!r.ok) { alert("تعذّر تحديث حالة الطلب"); return; }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || "تعذّر تحديث حالة الطلب"); return; }
     setStatus(next);
     onStatusChange(order.id, next);
+    setNote("");
   }
 
-  // Quick actions for a pending order: cancel or refuse (the customer is notified).
+  // Quick actions for a pending order: cancel or refuse (the customer is notified with the reason).
   async function quick(next: "cancelled" | "rejected") {
-    const msg = next === "cancelled" ? "إلغاء هذا الطلب؟ سيصل الزبون إشعار بالإلغاء." : "رفض هذا الطلب؟ سيصل الزبون إشعار بأن طلبه لم يُقبل.";
+    if (!note.trim()) { alert(next === "rejected" ? "اكتب سبب الرفض في مربع الملاحظة أولاً" : "اكتب سبب الإلغاء في مربع الملاحظة أولاً"); return; }
+    const msg = next === "cancelled" ? "إلغاء هذا الطلب؟ سيصل الزبون إشعار بالإلغاء والسبب." : "رفض هذا الطلب؟ سيصل الزبون إشعار بأن طلبه لم يُقبل مع السبب.";
     if (!confirm(msg)) return;
     await save(next);
   }
@@ -262,6 +272,19 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange, onC
             </div>
           )}
 
+          {/* Action note / rejection reason — required on refuse/cancel, sent to the customer */}
+          <div className="bg-amber-500/5 border border-amber-500/25 rounded-2xl p-4">
+            <p className="text-amber-300 text-xs mb-2 font-bold">ملاحظة الإجراء / سبب الرفض <span className="font-normal text-[var(--muted-2)]">(إلزامية عند الرفض أو الإلغاء — تُرسَل للزبون وتُسجَّل)</span></p>
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={2}
+              maxLength={600}
+              placeholder="مثال: نفد المخزون · الزبون طلب الإلغاء · تم التأكيد هاتفياً…"
+              className="w-full px-3 py-2 rounded-xl bg-black/20 border border-[var(--border)] text-[var(--text)] text-sm focus:outline-none focus:border-amber-400/60 resize-none"
+            />
+          </div>
+
           {/* Payment status */}
           <div className="bg-[var(--input)] rounded-2xl p-4">
             <p className="text-[var(--muted-2)] text-xs mb-2">حالة الدفع</p>
@@ -316,6 +339,32 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange, onC
               </button>
             </div>
           </div>
+
+          {/* Rejection reason (if any) */}
+          {order.reject_reason && (
+            <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4">
+              <p className="text-rose-300 text-xs mb-1 font-bold">سبب الرفض / الإلغاء</p>
+              <p className="text-[var(--text)] text-sm whitespace-pre-wrap">{order.reject_reason}</p>
+            </div>
+          )}
+
+          {/* Action log — who did what, when, and the note */}
+          {!!order.admin_log?.length && (
+            <div className="bg-black/20 border border-[var(--border)] rounded-2xl p-4">
+              <p className="text-[var(--muted-2)] text-xs mb-2">سجل الإجراءات</p>
+              <ul className="space-y-2 text-xs">
+                {[...order.admin_log].reverse().map((e, i) => (
+                  <li key={i} className="border-s-2 border-purple-500/30 ps-2.5">
+                    <div className="text-[var(--muted)]"><span className="text-[var(--muted-2)]">{fmtDate(e.at)}</span> · <b className="text-[var(--text)]">{e.by || "موظف"}</b>
+                      {e.status && <> — الحالة: {storeStatusLabels[e.status] || e.status}</>}
+                      {e.payment_status && <> — الدفع: {payLabels[e.payment_status] || e.payment_status}</>}
+                    </div>
+                    {e.note && <div className="text-[var(--text)] mt-0.5">📝 {e.note}</div>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       </div>
     </div>

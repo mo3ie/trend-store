@@ -54,12 +54,19 @@ export async function PATCH(req: NextRequest) {
   const admin = await requireAdmin(req);
   if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const { table, id, status, payment_status } = await req.json();
+  const { table, id, status, payment_status, reason } = await req.json();
   if (!id || (!status && !payment_status)) {
     return NextResponse.json({ error: "id و status أو payment_status مطلوبة" }, { status: 400 });
   }
 
-  const updates: Record<string, string> = {};
+  const note = typeof reason === "string" ? reason.trim().slice(0, 600) : "";
+  const isStore = table !== "shein";
+  // The employee MUST write why when refusing/cancelling a store order.
+  if (isStore && status && ["rejected", "cancelled"].includes(status) && !note) {
+    return NextResponse.json({ error: "اكتب سبب الرفض/الإلغاء في مربع الملاحظة", code: "reason_required" }, { status: 400 });
+  }
+
+  const updates: Record<string, unknown> = {};
   if (status && table !== "shein" && !STORE_STATES.includes(status)) {
     return NextResponse.json({ error: "حالة طلب غير صالحة" }, { status: 400 });
   }
@@ -72,13 +79,38 @@ export async function PATCH(req: NextRequest) {
   }
 
   const tableName = table === "shein" ? "orders" : "store_orders";
-  const { data: before } = await supabaseAdmin.from(tableName).select("user_id,status,payment_status").eq("id", id).maybeSingle();
+  const sel = isStore ? "user_id,status,payment_status,admin_log" : "user_id,status,payment_status";
+  const { data: before } = await supabaseAdmin.from(tableName).select(sel).eq("id", id).maybeSingle();
+
+  // Record the action + note on store orders (who did what, when, and why).
+  if (isStore) {
+    const { data: ap } = await supabaseAdmin.from("profiles").select("full_name").eq("id", admin.id).maybeSingle();
+    const by = ap?.full_name || admin.email || "موظف";
+    const entry: Record<string, unknown> = { at: new Date().toISOString(), by };
+    if (status) entry.status = status;
+    if (payment_status) entry.payment_status = payment_status;
+    if (note) entry.note = note;
+    const log = Array.isArray((before as { admin_log?: unknown })?.admin_log) ? (before as { admin_log: unknown[] }).admin_log : [];
+    updates.admin_log = [...log, entry].slice(-80);
+    if (status === "rejected" || status === "cancelled") updates.reject_reason = note;
+  }
+
   const { error } = await supabaseAdmin.from(tableName).update(updates).eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   // Tell the customer (bell + phone) — only on a real change.
   if (before?.user_id) {
     const kind = table === "shein" ? "shein" : "store";
-    if (status && status !== before.status) { const n = NOTICES.orderStatus(String(id), status, kind); if (n) await notifyUser(before.user_id, n); }
+    if (status && status !== before.status) {
+      // On refuse/cancel, tell the customer the reason the employee gave.
+      if (isStore && note && (status === "rejected" || status === "cancelled")) {
+        await notifyUser(before.user_id, {
+          type: "store",
+          title: status === "rejected" ? "طلبك لم يُقبل" : "تم إلغاء طلبك",
+          body: `السبب: ${note}`,
+          link: `/orders`,
+        });
+      } else { const n = NOTICES.orderStatus(String(id), status, kind); if (n) await notifyUser(before.user_id, n); }
+    }
     if (payment_status && payment_status !== before.payment_status) { const n = NOTICES.orderPayment(String(id), payment_status); if (n) await notifyUser(before.user_id, n); }
   }
   return NextResponse.json({ success: true });
