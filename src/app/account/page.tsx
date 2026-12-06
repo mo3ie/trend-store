@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { cdnImg } from "@/lib/img";
 import { useRouter } from "next/navigation";
 import { User, Phone, MapPin, Mail, Package, Heart, LogOut, Edit3, Check, X, ShoppingBag, ArrowLeft, ShoppingCart, Settings, Camera, Wallet, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
@@ -461,7 +462,7 @@ export default function AccountPage() {
                       <a href={`/products/${p.id}`}>
                         <div className="aspect-square bg-[var(--input)] overflow-hidden">
                           {p.image_url
-                            ? <img src={p.image_url} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                            ? <img src={cdnImg(p.image_url, 300)} alt={p.name} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                             : <div className="w-full h-full flex items-center justify-center text-purple-400/20"><Package size={28} /></div>
                           }
                         </div>

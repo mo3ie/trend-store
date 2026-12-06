@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { cdnImg } from "@/lib/img";
 import { ArrowRight, Trophy, Brain, Tag, Grid3x3, Loader2, CheckCircle2, XCircle, Clock, Gift, Medal } from "lucide-react";
 import { deviceHeaders } from "@/lib/deviceId";
 
@@ -149,7 +150,7 @@ export default function GamesPage() {
             <div className="gm-price">
               {d.price.map((p) => (
                 <label key={p.id}>
-                  <img src={p.image_url} alt="" />
+                  <img src={cdnImg(p.image_url, 200)} alt="" loading="lazy" />
                   <span>{p.name}</span>
                   <input inputMode="numeric" value={guesses[p.id] || ""} onChange={(e) => setGuesses({ ...guesses, [p.id]: e.target.value.replace(/\D/g, "") })} placeholder="السعر؟" />
                 </label>

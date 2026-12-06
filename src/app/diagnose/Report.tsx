@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2, Wrench, Lightbulb, Share2, ShoppingCart } from "lucide-react";
+import { cdnImg } from "@/lib/img";
 
 export type Issue = { title: string; severity: "low" | "medium" | "high"; cause: string; fixes: string[]; needsRepair: boolean };
 export type Report = { score: number; summary: string; issues: Issue[]; tips: string[]; products: { id: string; name: string; price: number; image_url: string | null }[] };
@@ -66,7 +67,7 @@ export default function ReportView({ report, id, device }: { report: Report; id?
           <div className="dg-prod-grid">
             {report.products.map((p) => (
               <a key={p.id} href={`/products/${p.id}`}>
-                {p.image_url && <img src={p.image_url} alt="" />}
+                {p.image_url && <img src={cdnImg(p.image_url, 200)} alt="" loading="lazy" />}
                 <span>{p.name}</span><b>{p.price} د.ل</b>
               </a>
             ))}

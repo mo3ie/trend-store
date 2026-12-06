@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { cdnImg } from "@/lib/img";
 import { ArrowRight, Search, ShieldCheck, Plus, Stethoscope, BatteryMedium, User, Loader2, Lock, BadgeCheck, RotateCcw } from "lucide-react";
 
 type L = { id: string; title: string; category: string; condition: string; battery_health: number | null; price: number; images: string[]; city: string | null; diag_report_id: string | null; status: string; storage: string | null; sale_type?: string; current_bid?: number | null; start_price?: number | null; bids_count?: number | null };
@@ -70,7 +71,7 @@ export default function MarketPage() {
               {items.map((l) => (
                 <a key={l.id} href={`/market/${l.id}`} className="gp-panel mk-card">
                   <div className="mk-img">
-                    {l.images?.[0] ? <img src={l.images[0]} alt="" loading="lazy" /> : null}
+                    {l.images?.[0] ? <img src={cdnImg(l.images[0], 400)} alt="" loading="lazy" /> : null}
                     {l.status === "reserved" && <span className="mk-badge res">محجوز</span>}
                     {l.sale_type === "auction" && <span className="mk-badge res" style={{ background: "rgba(245,158,11,.9)" }}>🔨 مزاد</span>}
                     {l.diag_report_id && <span className="mk-badge diag"><Stethoscope size={11} /> مفحوص</span>}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { cdnImg } from "@/lib/img";
 import { MessageCircle, ChevronLeft, Sparkles, Box } from "lucide-react";
 import RobotCanvas, { type RobotApi } from "./RobotCanvas";
 import TrendyChat, { type ChatState } from "./TrendyChat";
@@ -62,7 +63,7 @@ export default function HeroRobot() {
         <div className="hb-offer" key={pick.id}>
           <p>{pick.line}</p>
           <a href={`/products/${pick.id}`} className="hb-card">
-            {pick.image_url && <img src={pick.image_url} alt="" />}
+            {pick.image_url && <img src={cdnImg(pick.image_url, 300)} alt="" loading="lazy" />}
             <span><b>{pick.name}</b><em>{pick.price} د.ل</em></span>
             {pick.has3d ? <Box size={15} /> : <ChevronLeft size={16} />}
           </a>

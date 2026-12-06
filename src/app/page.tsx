@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import SaleBanner from "@/components/sale/SaleBanner";
 import OldPrice from "@/components/sale/OldPrice";
+import { cdnImg } from "@/lib/img";
 import { Home as HomeIcon, ShoppingCart, Wrench, Laptop, Gamepad2, Globe, Smartphone, Megaphone, Package, Heart, Wallet, Settings, Menu, Search, Sun, Moon, Building2, Headphones, Phone, MapPin, ShieldCheck, Truck, RotateCcw, Lock, BadgeCheck, MessageCircle, Check, X, MessagesSquare, Music2, Stethoscope, LayoutDashboard, Gift, Zap, Send, Download } from "lucide-react";
 import WalletModal from "@/components/WalletModal";
 import DiagnoseShowcase from "@/components/DiagnoseShowcase";
@@ -208,7 +209,7 @@ export default function Home() {
                 {picks.map((p, i) => (
                   <div key={p.id} className={`g-card${i === 1 ? " frost" : ""}`}>
                     <button className="g-add" aria-label={t("أضف للسلة", "Add to cart")} onClick={() => addToCart(p)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg></button>
-                    <a className="g-img" href={`/products/${p.id}`}><img src={p.image_url} alt={p.name} /></a>
+                    <a className="g-img" href={`/products/${p.id}`}><img src={cdnImg(p.image_url, 400)} alt={p.name} loading="lazy" /></a>
                     <b>{p.name}</b>
                     <span className="g-price">{p.price} {t("د.ل", "LYD")}</span>
                     <OldPrice price={p.price} oldPrice={p.old_price} />
@@ -284,7 +285,7 @@ export default function Home() {
               {shown.length === 0 && <p style={{ color: "var(--muted)", gridColumn: "1/-1", padding: "20px 0" }}>{t("لا توجد منتجات.", "No products.")}</p>}
               {shown.map((p, k) => (
                 <div key={p.id} className="lp" style={{ animationDelay: `${k * 0.06}s` }}>
-                  <a className="lp-img" href={`/products/${p.id}`}>{p.image_url ? <img src={p.image_url} alt={p.name} loading="lazy" /> : <Package />}</a>
+                  <a className="lp-img" href={`/products/${p.id}`}>{p.image_url ? <img src={cdnImg(p.image_url, 400)} alt={p.name} loading="lazy" /> : <Package />}</a>
                   <a className="lp-name" href={`/products/${p.id}`}>{p.name}</a>
                   <OldPrice price={p.price} oldPrice={p.old_price} unit={t("د.ل", "LYD")} />
                   <div className="lp-row">

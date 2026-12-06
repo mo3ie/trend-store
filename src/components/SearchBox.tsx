@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { cdnImg } from "@/lib/img";
 import { Search, Loader2, ArrowLeft, X } from "lucide-react";
 
 type P = { id: string; name: string; price: number; image_url?: string | null; category?: string };
@@ -81,7 +82,7 @@ export default function SearchBox({ placeholder }: { placeholder: string }) {
           ))}
           {items?.map((p, k) => (
             <a key={p.id} href={`/products/${p.id}`} className={`sbx-item ${hi === pages.length + k ? "hi" : ""}`}>
-              {p.image_url ? <img src={p.image_url} alt="" /> : <span className="sbx-noimg" />}
+              {p.image_url ? <img src={cdnImg(p.image_url, 120)} alt="" loading="lazy" /> : <span className="sbx-noimg" />}
               <span className="sbx-name">{p.name}{p.category ? <small>{p.category}</small> : null}</span>
               <b>{p.price} د.ل</b>
             </a>

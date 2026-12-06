@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { cdnImg } from "@/lib/img";
 import { createPortal } from "react-dom";
 import { useSale } from "@/hooks/useSale";
 import OldPrice from "@/components/sale/OldPrice";
@@ -483,7 +484,7 @@ export default function CartPage() {
                 <div key={item.cartKey} className="gp-panel gp-line flex items-center gap-4">
                   <a href={`/products/${item.id}`}>
                     {item.image_url ? (
-                      <img src={item.image_url} alt={item.name} className="gp-line-img" />
+                      <img src={cdnImg(item.image_url, 160)} alt={item.name} loading="lazy" className="gp-line-img" />
                     ) : (
                       <div className="w-16 h-16 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center shrink-0">
                         <Package size={22} className="text-purple-400/40" />

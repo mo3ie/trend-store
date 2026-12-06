@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { cdnImg } from "@/lib/img";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight, ShoppingCart, User, Package, Clock, CheckCircle, Truck, XCircle,
@@ -152,7 +153,7 @@ function OrderCard({ order, onChat }: { order: Order; onChat: () => void }) {
                 <p className="text-[var(--muted-2)] text-xs mb-2">{t("المنتجات", "Items")} ({items.length})</p>
                 {items.map((item, idx) => (
                   <div key={idx} className="flex items-center gap-3 gp-sub rounded-xl p-3">
-                    {item.image_url ? <img src={item.image_url} className="w-12 h-12 rounded-lg object-cover border border-[var(--border)] shrink-0" alt={item.name} /> : <div className="w-12 h-12 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center shrink-0"><Package size={16} className="text-purple-400/50" /></div>}
+                    {item.image_url ? <img src={cdnImg(item.image_url, 120)} loading="lazy" className="w-12 h-12 rounded-lg object-cover border border-[var(--border)] shrink-0" alt={item.name} /> : <div className="w-12 h-12 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center shrink-0"><Package size={16} className="text-purple-400/50" /></div>}
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-[var(--text)] font-medium leading-tight">{item.name}</p>
                       {item.variants && Object.entries(item.variants).length > 0 && (

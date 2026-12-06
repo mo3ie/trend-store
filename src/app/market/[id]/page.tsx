@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useRef, useState } from "react";
+import { cdnImg } from "@/lib/img";
 import { ArrowRight, ShieldCheck, Stethoscope, BatteryMedium, MapPin, Loader2, Lock, Store, Handshake, Truck, BadgeCheck } from "lucide-react";
 import WalletModal from "@/components/WalletModal";
 import { COND } from "@/lib/marketShared";
@@ -86,8 +87,8 @@ export default function ListingPage({ params }: { params: Promise<{ id: string }
       <div className="gp-wrap w-full">
         <div className="mk-detail">
           <section className="gp-panel p-3">
-            <div className="mk-main-img">{l.images[img] && <img src={l.images[img]} alt={l.title} />}</div>
-            {l.images.length > 1 && <div className="gp-thumbs">{l.images.map((s, i) => <button key={i} className={img === i ? "on" : ""} onClick={() => setImg(i)}><img src={s} alt="" /></button>)}</div>}
+            <div className="mk-main-img">{l.images[img] && <img src={cdnImg(l.images[img], 800)} alt={l.title} />}</div>
+            {l.images.length > 1 && <div className="gp-thumbs">{l.images.map((s, i) => <button key={i} className={img === i ? "on" : ""} onClick={() => setImg(i)}><img src={cdnImg(s, 150)} alt="" loading="lazy" /></button>)}</div>}
           </section>
 
           <section className="space-y-4">
