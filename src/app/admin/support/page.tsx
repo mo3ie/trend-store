@@ -13,6 +13,8 @@ export default function SupportInbox() {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
+  const [remindMsg, setRemindMsg] = useState("");
+  const [reminding, setReminding] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true); setErr("");
@@ -37,6 +39,17 @@ export default function SupportInbox() {
     } finally { setBusy(null); }
   }
 
+  async function remindAll() {
+    setReminding(true); setRemindMsg(""); setErr("");
+    try {
+      const r = await fetch("/api/admin/bot/handoff-reminder", { method: "POST", headers: { "content-type": "application/json" } });
+      const d = await r.json();
+      if (!r.ok) setErr(d.error || "تعذّر الإرسال");
+      else setRemindMsg(`تم إرسال تذكير لـ ${d.sent} زبون (ضمن مهلة 7 أيام) من أصل ${d.open_total} محادثة مفتوحة.`);
+    } catch { setErr("تعذّر الإرسال"); }
+    setReminding(false);
+  }
+
   const ago = (iso: string) => { const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000); if (m < 1) return "الآن"; if (m < 60) return `قبل ${m} د`; const h = Math.round(m / 60); return h < 24 ? `قبل ${h} س` : `قبل ${Math.round(h / 24)} يوم`; };
 
   return (
@@ -45,10 +58,12 @@ export default function SupportInbox() {
         <h1 className="text-2xl font-black flex items-center gap-2"><MessageCircle className="text-purple-400" /> طلبات الدعم (مسنجر)</h1>
         <div className="flex gap-2">
           <button onClick={() => setShowAll((s) => !s)} className="px-3 py-2 rounded-xl bg-white/5 border border-[var(--border)] text-[var(--muted)] text-sm">{showAll ? "المفتوحة فقط" : "عرض الكل"}</button>
+          <button onClick={remindAll} disabled={reminding} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-sm disabled:opacity-50">{reminding ? <Loader2 size={15} className="animate-spin" /> : <Send size={14} />} تذكير تلقائي للكل</button>
           <button onClick={load} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 text-sm"><RefreshCw size={15} /> تحديث</button>
         </div>
       </div>
-      <p className="text-[var(--muted)] text-sm mb-5">الزبائن اللي طلبوا موظفاً عبر مسنجر. ردّ عليهم مباشرة من هنا 👇</p>
+      <p className="text-[var(--muted)] text-sm mb-3">الزبائن اللي طلبوا موظفاً عبر مسنجر. ردّ عليهم مباشرة من هنا 👇</p>
+      {remindMsg && <div className="mb-4 p-3 rounded-xl bg-green-500/10 border border-green-500/20 text-green-400 text-sm">✅ {remindMsg}</div>}
 
       {err && <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">⚠️ {err}</div>}
       {loading ? (

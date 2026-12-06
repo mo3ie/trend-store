@@ -3,8 +3,10 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getLivePageToken } from "@/services/messengerBot";
 import { sendMessengerTag } from "@/services/meta";
 import { notifyAdmins } from "@/lib/notify";
+import { getAuthUser, isAdmin } from "@/lib/authUser";
 
 export const maxDuration = 60;
+export const runtime = "nodejs";
 
 /*
  * Make sure no "talk to a human" request sits unanswered.
@@ -25,9 +27,13 @@ const REMINDER =
   "السلام عليكم 🌟 عذراً على التأخير بالرد. فريق محل ترند متواجد الحين — كيف نقدر نساعدك؟ 🤝\n\n" +
   "تقدر ترسل رابط سلة شي إن لحساب سعرها فوراً، أو تكتب استفسارك وإحنا في الخدمة.";
 
-function authed(req: NextRequest): boolean {
+// Allowed either by the cron secret (scheduled run) or by a logged-in admin
+// (the "send reminders now" button in /admin/support).
+async function authed(req: NextRequest): Promise<boolean> {
   const secret = (process.env.CRON_SECRET || "").trim();
-  return !!secret && (req.headers.get("authorization") || "") === `Bearer ${secret}`;
+  if (secret && (req.headers.get("authorization") || "") === `Bearer ${secret}`) return true;
+  const user = await getAuthUser().catch(() => null);
+  return !!(user && (await isAdmin(user.id)));
 }
 
 async function run() {
@@ -71,7 +77,7 @@ async function run() {
       type: "bot",
       title: "💬 محادثات تنتظر ردّك",
       body: `عندك ${count} محادثة مسنجر مفتوحة بانتظار رد موظف — افتح صندوق الدعم وردّ عليهم.`,
-      link: "/admin/bot",
+      link: "/admin/support",
       important: true,
     }).catch(() => {});
   }
@@ -80,12 +86,12 @@ async function run() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!authed(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!(await authed(req))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   return NextResponse.json(await run());
 }
 
 // Vercel cron calls GET.
 export async function GET(req: NextRequest) {
-  if (!authed(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!(await authed(req))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   return NextResponse.json(await run());
 }

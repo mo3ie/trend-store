@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getAuthUser, isAdmin } from "@/lib/authUser";
-import { sendMessengerMessage, getMessengerUser, sendWhatsappText } from "@/services/meta";
+import { sendMessengerMessage, sendMessengerTag, getMessengerUser, sendWhatsappText } from "@/services/meta";
 import { getLivePageToken } from "@/services/messengerBot";
 
 export const runtime = "nodejs";
@@ -67,7 +67,19 @@ export async function POST(req: NextRequest) {
       } else {
         const token = await getLivePageToken(pageId);
         if (!token) return NextResponse.json({ error: "تعذّر الوصول لرمز الصفحة" }, { status: 400 });
-        await sendMessengerMessage(pageId, psid, { text: body }, token);
+        try {
+          await sendMessengerMessage(pageId, psid, { text: body }, token);
+        } catch (err) {
+          // Outside the 24h standard window Messenger rejects a normal reply (#10).
+          // Retry as a human-agent follow-up — allowed for 7 days after the
+          // customer's last message — so staff can still answer the backlog.
+          const msg = err instanceof Error ? err.message : String(err);
+          if (/\b10\b|24|outside|window|allowed|HUMAN_AGENT|messaging_type/i.test(msg)) {
+            await sendMessengerTag(pageId, psid, body, token);
+          } else {
+            throw err;
+          }
+        }
       }
       await supabaseAdmin.from("messenger_messages").insert({ psid, page_id: pageId, dir: "out", text: body.slice(0, 500) });
       await supabaseAdmin.from("messenger_support")
