@@ -583,6 +583,30 @@ export async function sendMessengerMessage(
 }
 
 /**
+ * Send a message OUTSIDE the 24-hour standard window under a Messenger message tag.
+ *
+ * HUMAN_AGENT lets a human agent follow up on a customer's inquiry for up to 7
+ * days after their last message — the only policy-compliant way to answer a
+ * handoff the shop didn't reach in time. It requires the Human Agent feature on
+ * the app, and a send past 7 days (or without the feature) is rejected by Graph;
+ * callers try/catch per recipient so one rejection doesn't stop the batch.
+ */
+export async function sendMessengerTag(
+  pageId: string,
+  psid: string,
+  text: string,
+  pageToken: string,
+  tag: "HUMAN_AGENT" = "HUMAN_AGENT",
+): Promise<void> {
+  await graph(
+    `${pageId}/messages`,
+    "POST",
+    { recipient: { id: psid }, messaging_type: "MESSAGE_TAG", tag, message: { text: text.slice(0, 1900) } },
+    pageToken,
+  );
+}
+
+/**
  * One-time Messenger profile setup: the "Get Started" button, the greeting text,
  * and the persistent menu. Called with the page's own token (so `me` = the page).
  */

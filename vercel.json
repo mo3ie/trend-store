@@ -39,6 +39,10 @@
     {
       "path": "/api/cron/expire-orders",
       "schedule": "10 2 * * *"
+    },
+    {
+      "path": "/api/admin/bot/handoff-reminder",
+      "schedule": "0 9 * * *"
     }
   ]
 }
