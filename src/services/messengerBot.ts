@@ -183,10 +183,18 @@ export async function sheinCommentReply(pageId: string, commentId: string, link:
 }
 
 // ── info / register / how-to ──────────────────────────────────────────────────
-function infoMsg(branches: { name?: string; phone?: string; addrAr?: string }[]) {
+function infoMsg(branches: { name?: string; phone?: string; addrAr?: string; mapUrl?: string }[]) {
   const br = branches.length
     ? branches.map((b) => `📍 فرع ${b.name}\n${b.addrAr || ""}${b.phone ? `\n☎️ ${b.phone}` : ""}`).join("\n\n")
     : "تواصل معنا ونرشدك لأقرب فرع.";
+  // A tappable map pin — customers kept asking «ابعتلي الموقع» and getting only text.
+  const first = branches.find((b) => b.mapUrl || b.addrAr);
+  const mapUrl = first?.mapUrl
+    || (first?.addrAr ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(first.addrAr)}` : null);
+  const quickButtons: { title: string; url: string }[] = [];
+  if (mapUrl) quickButtons.push({ title: "📍 موقعنا على الخريطة", url: mapUrl });
+  quickButtons.push({ title: "🌐 الموقع", url: SITE });
+  quickButtons.push({ title: "💬 واتساب", url: `https://wa.me/218${WA.replace(/^0/, "")}` });
   return [
     textMsg(
       "ℹ️ معلومات محل ترند للإلكترونيات\n" +
@@ -196,11 +204,7 @@ function infoMsg(branches: { name?: string; phone?: string; addrAr?: string }[])
       `📞 واتساب: ${WA}\n` +
       `🎵 تيك توك: tiktok.com/@trendstore218\n` +
       `📘 فيسبوك: facebook.com/trend_store2020`, false),
-    buttonMsg("روابط سريعة 👇", [
-      { title: "🌐 الموقع", url: SITE },
-      { title: "🎵 تيك توك", url: "https://www.tiktok.com/@trendstore218" },
-      { title: "💬 واتساب", url: `https://wa.me/218${WA.replace(/^0/, "")}` },
-    ]),
+    buttonMsg("روابط سريعة 👇", quickButtons),
   ];
 }
 function registerMsg() {
@@ -358,15 +362,15 @@ async function aiAnswer(text: string, history: { role: string; content: string }
     // model sometimes answers an apologetic "ما فهمت" that reads wrong next to product cards.
     const { prods } = await productReply(text);
     const genericAi = /ما فهمت|ما فهمنا|وضّح|وضح طلبك|نعتذر|عذرا|عذرًا|كيف نقدر نساعد|كيف نساعد|ما المقصود/.test(aiReply);
-    if (prods.length) return [textMsg(genericAi ? "لقيتلك هذي اللي تناسب طلبك 👇" : aiReply, false), productCards(prods), textMsg(TPL.buyNote)];
-    if (aiProducts.length) return [textMsg(genericAi ? "لقيتلك هذي اللي تناسب طلبك 👇" : aiReply, false), productCards(aiProducts), textMsg(TPL.buyNote)];
+    if (prods.length) return [textMsg(genericAi ? `لقيتلك هذي اللي تناسب طلبك 👇\n${priceLines(prods)}` : aiReply, false), productCards(prods), textMsg(TPL.buyNote)];
+    if (aiProducts.length) return [textMsg(genericAi ? `لقيتلك هذي اللي تناسب طلبك 👇\n${priceLines(aiProducts)}` : aiReply, false), productCards(aiProducts), textMsg(TPL.buyNote)];
     if (aiPage?.href && PAGES[aiPage.href]) return [textMsg(aiReply, false), buttonMsg("افتح الصفحة المناسبة 👇", [{ title: aiPage.label || "افتح", url: `${SITE}${aiPage.href}` }])];
     return [textMsg(aiReply)];
   }
 
   // AI unreachable → deterministic catalog lookup (brand / category / price range).
   const { prods, brand, cat } = await productReply(text);
-  if (prods.length) return [textMsg("لقيتلك هذي من منتجاتنا 👇", false), productCards(prods), textMsg(TPL.buyNote)];
+  if (prods.length) return [textMsg(`لقيتلك هذي من منتجاتنا 👇\n${priceLines(prods)}`, false), productCards(prods), textMsg(TPL.buyNote)];
   if (brand) {
     const alt = await fetchProducts(`category=${encodeURIComponent(cat || "هواتف")}&limit=10`);
     const nice = brand.charAt(0).toUpperCase() + brand.slice(1);
@@ -384,6 +388,49 @@ async function aiAnswer(text: string, history: { role: string; content: string }
   )];
 }
 
+// ── conversation memory ────────────────────────────────────────────────────────
+// A plain price line per product so the customer gets a NUMBER even if the cards
+// don't render in their client (the #1 complaint: "كم سعر" asked over and over).
+function priceLines(prods: Record<string, unknown>[]): string {
+  return prods.slice(0, 6)
+    .map((p) => `• ${String(p.name || "منتج")}${p.price != null ? ` — ${Number(p.price).toLocaleString("ar-LY")} د.ل` : ""}`)
+    .join("\n");
+}
+// The last ~10 turns of THIS customer, so every reply has context instead of
+// treating each message as a brand-new conversation.
+async function loadHistory(psid: string): Promise<{ role: string; content: string }[]> {
+  try {
+    const { data } = await supabaseAdmin.from("messenger_messages")
+      .select("dir, text, created_at").eq("psid", psid)
+      .order("created_at", { ascending: false }).limit(10);
+    return (data || []).reverse()
+      .map((r) => ({ role: r.dir === "out" ? "assistant" : "user", content: String(r.text || "").slice(0, 600) }))
+      .filter((m) => m.content);
+  } catch { return []; }
+}
+// Turn a reply object (text / button / cards) into a short line to log, so the
+// support inbox shows BOTH sides and the next AI reply remembers what we said.
+function replyToText(m: Record<string, unknown>): string {
+  if (typeof m.text === "string") return m.text;
+  const att = m.attachment as { payload?: { text?: string; elements?: { title?: string }[] } } | undefined;
+  const pl = att?.payload;
+  if (pl?.text) return String(pl.text);
+  if (Array.isArray(pl?.elements)) {
+    const names = pl!.elements!.map((e) => e.title).filter(Boolean).slice(0, 6);
+    return names.length ? `[عرضت منتجات: ${names.join("، ")}]` : "";
+  }
+  return "";
+}
+// The store is in Libya and ships inside Libya only — an honest answer for the
+// out-of-area customers in the logs (two from Algeria kept being misled).
+const FOREIGN_RE = /الجزاير|الجزائر|تونس|المغرب|السعودي|الإمارات|الامارات|قطر|الكويت|العراق|سوريا|سورية|الأردن|الاردن|فلسطين|اليمن|السودان|موريتانيا|عمان|البحرين|\bمصر\b/;
+function outsideLibyaMsg() {
+  return [textMsg(
+    "شكراً لتواصلك معنا 🙏\n\n" +
+    "محل ترند في ليبيا 🇱🇾، ونبيع ونوصّل داخل ليبيا فقط حالياً — فما نقدرش نوصّل خارج ليبيا.\n\n" +
+    "بس تقدر تسألني على الأسعار والمنتجات للاطلاع في أي وقت 🤝")];
+}
+
 // ── router ──────────────────────────────────────────────────────────────────
 export async function handleMessengerEvent(pageId: string, psid: string, text: string): Promise<void> {
   await loadTpl();
@@ -393,6 +440,12 @@ export async function handleMessengerEvent(pageId: string, psid: string, text: s
   const P = msg.toUpperCase();
   await sendMessengerAction(pageId, psid, "mark_seen", token);
   await sendMessengerAction(pageId, psid, "typing_on", token);
+
+  // Load this customer's recent turns BEFORE logging the new one, so the AI gets
+  // real conversation context (the root cause of "every message feels brand-new").
+  const history = await loadHistory(psid);
+  const convoText = history.map((h) => h.content).join(" ") + " " + msg;
+  const foreign = FOREIGN_RE.test(convoText);
 
   // Log the customer's own message for the support inbox (skip menu button payloads).
   try {
@@ -407,9 +460,11 @@ export async function handleMessengerEvent(pageId: string, psid: string, text: s
   const has = (...k: string[]) => k.some((w) => msg.includes(w));
   let replies: Record<string, unknown>[];
   if (P === "HUMAN" || has("موظف", "بشري", "اكلم", "أكلم", "حد يرد", "شكوى", "مساعدة مباشرة")) replies = await humanFlow(pageId, psid, token);
+  // Out-of-area customer asking about delivery → answer honestly (works even if AI is down).
+  else if (foreign && has("توصيل", "يوصل", "يصل", "توصلو", "يوصلو", "شحن", "delivery", "الدار", "بلدي", "بلادي")) replies = outsideLibyaMsg();
   else if (P === "SHEIN") replies = sheinHowToMsg();
   else if (P === "SHOP") replies = [buttonMsg("تفضّل تصفّح منتجات محل ترند 📦\nهواتف · لابتوبات · إكسسوارات والمزيد:", [{ title: "📦 المتجر", url: `${SITE}/products` }])];
-  else if (P === "INFO" || has("مواعيد", "اوقات", "أوقات", "ساعات", "دوام", "فرع", "فروع", "عنوان", "وين", "موقعكم", "تواصل", "اتصال")) {
+  else if (P === "INFO" || has("مواعيد", "اوقات", "أوقات", "ساعات", "دوام", "فرع", "فروع", "عنوان", "وين", "موقع", "الموقع", "موقعكم", "خريطة", "مكانكم", "مكانك", "فين المحل", "وين المحل", "location", "تواصل", "اتصال")) {
     let branches: { name?: string; phone?: string; addrAr?: string }[] = [];
     try { const { data } = await supabaseAdmin.from("store_settings").select("data").eq("id", 1).single();
       branches = Array.isArray(data?.data?.branches) ? data.data.branches : []; } catch { /* none */ }
@@ -424,7 +479,15 @@ export async function handleMessengerEvent(pageId: string, psid: string, text: s
   else if (has("تتبع", "تتبّع", "تعقب", "حالة طلب", "حالة الطلب", "وين طلبي", "فين طلبي", "طلبي", "متى يوصل", "وصل طلبي")) replies = trackingMsg();
   else if ((has("سعر سله", "سعر سلة", "احسب سله", "احسب سلة", "حساب سلة", "حساب سله", "سعر السله", "سعر السلة") && !SHEIN_RE.test(msg))) replies = sheinAskLinkMsg();
   else if (!msg || P === "GET_STARTED" || P === "HELP" || GREET_RE.test(msg)) replies = welcome();
-  else replies = await aiAnswer(msg);
+  else replies = await aiAnswer(msg, history);
 
   for (const m of replies) await sendMessengerMessage(pageId, psid, m, token).catch(() => {});
+
+  // Log what the bot said too — completes the thread in the support inbox and
+  // feeds the next reply's memory (so follow-ups like «نفسه» / «قصدي 13» work).
+  try {
+    const outRows = replies.map(replyToText).filter(Boolean)
+      .map((t) => ({ psid, page_id: pageId, dir: "out", text: t.slice(0, 500) }));
+    if (outRows.length) await supabaseAdmin.from("messenger_messages").insert(outRows);
+  } catch { /* logging is best-effort */ }
 }
