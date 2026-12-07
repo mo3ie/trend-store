@@ -361,7 +361,11 @@ async function aiAnswer(text: string, history: { role: string; content: string }
     // When we have real matches, use a clean intro instead of the AI's prose — a fallback
     // model sometimes answers an apologetic "ما فهمت" that reads wrong next to product cards.
     const { prods } = await productReply(text);
-    const genericAi = /ما فهمت|ما فهمنا|وضّح|وضح طلبك|نعتذر|عذرا|عذرًا|كيف نقدر نساعد|كيف نساعد|ما المقصود/.test(aiReply);
+    // "Generic" = the AI gave NO price number AND fell back to a greeting / ask-again /
+    // apology. When that happens but we DID find matching products, show a clean price
+    // list instead of the empty prose (the #1 complaint: «كم سعر» answered with waffle).
+    const genericAi = !/[0-9٠-٩]/.test(aiReply)
+      && /ما فهمت|ما فهمنا|وضّح|وضح طلبك|نعتذر|عذرا|عذرًا|كيف نقدر نساعد|كيف نساعد|ما المقصود|قول لي|قوللي|تحب نساعدك|وين نقدر|شنو تحوس|شنو تدور|واش تدور|نعاونك|نساعدك في شنو/.test(aiReply);
     if (prods.length) return [textMsg(genericAi ? `لقيتلك هذي اللي تناسب طلبك 👇\n${priceLines(prods)}` : aiReply, false), productCards(prods), textMsg(TPL.buyNote)];
     if (aiProducts.length) return [textMsg(genericAi ? `لقيتلك هذي اللي تناسب طلبك 👇\n${priceLines(aiProducts)}` : aiReply, false), productCards(aiProducts), textMsg(TPL.buyNote)];
     if (aiPage?.href && PAGES[aiPage.href]) return [textMsg(aiReply, false), buttonMsg("افتح الصفحة المناسبة 👇", [{ title: aiPage.label || "افتح", url: `${SITE}${aiPage.href}` }])];
