@@ -58,10 +58,6 @@ export async function eligibility(user: User, opts?: { minAgeDays?: number }): P
   return { ok: true, phoneHash: h(`ph:${phone}`) };
 }
 
-/** Did this person (account, phone or device) win anything in the cooldown window? */
-export async function recentWinner(userId: string, phoneHash: string | null, deviceHash: string | null): Promise<string | null> {
-  const since = new Date(Date.now() - WIN_COOLDOWN_DAYS * 864e5).toISOString().slice(0, 10);
-  const { data } = await db.from("daily_draws").select("day,winner_user_id,winner_phone_hash,winner_device_hash").gte("day", since).not("winner_user_id", "is", null);
-  const hit = (data || []).find((d) => d.winner_user_id === userId || (phoneHash && d.winner_phone_hash === phoneHash) || (deviceHash && d.winner_device_hash === deviceHash));
-  return hit ? hit.day : null;
-}
+// "Has this person already won?" now lives in @/lib/winners (everWon) — a single
+// lifetime, cross-prize check (gift + weekly games), replacing the old 30-day
+// per-gift cooldown so every free prize is one-per-person for life.

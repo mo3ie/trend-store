@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getUser } from "@/lib/apiAuth";
 import { ensureDraw, libyaDay, drawTime, runDraw } from "@/lib/dailyGift";
-import { eligibility, recentWinner, signals, GIFT_MIN_AGE_DAYS, GIFT_MAX_PER_IP } from "@/lib/antifraud";
+import { eligibility, signals, GIFT_MIN_AGE_DAYS, GIFT_MAX_PER_IP } from "@/lib/antifraud";
+import { everWon } from "@/lib/winners";
 import { getQuiz } from "@/lib/games";
 import { rateLimited } from "@/lib/catalog";
 
@@ -28,7 +29,7 @@ export async function GET() {
     entered = !!e;
     const el = await eligibility(user, { minAgeDays: GIFT_MIN_AGE_DAYS });
     if (!el.ok) blocked = el.reason;
-    else { const w = await recentWinner(user.id, el.phoneHash, null); if (w) blocked = `فزت يوم ${w} — تقدر تشارك مرة ثانية بعد 30 يوم من فوزك`; }
+    else if (await everWon(user.id, el.phoneHash, null)) blocked = "سبق لك الفوز — الجائزة مرة واحدة لكل شخص 🎁";
     for (const d of draws || []) if (d.winner_user_id === user.id && d.claim_code) myWins.push({ day: d.day, gift_title: d.gift_title, claim_code: d.claim_code, claimed: !!d.claimed_at });
   }
   const pub = (draws || []).map((d) => ({
@@ -57,8 +58,8 @@ export async function POST(req: Request) {
   if (!el.ok) return NextResponse.json({ error: el.reason, code: el.code }, { status: 403 });
   const { ipHash, deviceHash } = signals(req, { exactIp: true });
   if (!deviceHash) return NextResponse.json({ error: "حدّث الصفحة وحاول مرة ثانية" }, { status: 400 });
-  const won = await recentWinner(user.id, el.phoneHash, deviceHash);
-  if (won) return NextResponse.json({ error: `فزت يوم ${won} — المشاركة ترجع بعد 30 يوم من فوزك` }, { status: 403 });
+  if (await everWon(user.id, el.phoneHash, deviceHash))
+    return NextResponse.json({ error: "سبق لك الفوز — الجائزة مرة واحدة لكل شخص 🎁", code: "already_won" }, { status: 403 });
 
   const { answer } = await req.json().catch(() => ({}));
   const q1 = (await getQuiz(today))[0];
