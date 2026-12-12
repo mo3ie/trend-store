@@ -135,13 +135,12 @@ export default function CartPage() {
     }
   }, [user]);
 
-  const yusorVisible =
-    process.env.NEXT_PUBLIC_YUSOR_ENABLED === "true" || user?.email === ADMIN_EMAIL;
-  const masarafiVisible =
-    process.env.NEXT_PUBLIC_MASARAFI_ENABLED === "true" || user?.email === ADMIN_EMAIL;
-  const mobicashVisible =
-    process.env.NEXT_PUBLIC_MOBICASH_ENABLED === "true" || user?.email === ADMIN_EMAIL;
-  // معاملات مخفية مؤقتاً عن الجميع (حتى الأدمن): إشعار التأكيد من معاملات لا يصل (2026-11-27).
+  // البوابات الحيّة في الإنتاج (مفعّلة على كل التطبيقات، وظاهرة للزبائن في موقع شي إن):
+  // يُسر · مصرفي · موبي كاش — نعرضها للزبائن. للإخفاء مؤقتاً اضبط المتغيّر = "false".
+  const yusorVisible    = process.env.NEXT_PUBLIC_YUSOR_ENABLED    !== "false";
+  const masarafiVisible = process.env.NEXT_PUBLIC_MASARAFI_ENABLED !== "false";
+  const mobicashVisible = process.env.NEXT_PUBLIC_MOBICASH_ENABLED !== "false";
+  // معاملات مخفية مؤقتاً عن الجميع: إشعار التأكيد من معاملات لا يصل (2026-11-27) — لا تعمل.
   const moamalatVisible = process.env.NEXT_PUBLIC_MOAMALAT_ENABLED === "true";
   // الدفع عند الاستلام (كاش) ملغى حالياً عن الزبائن — نتعامل بكل الطرق الأخرى.
   // للإظهار مجدداً للجميع: NEXT_PUBLIC_CASH_ENABLED = true. يبقى ظاهراً للأدمن للاختبار.
