@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import SaleBanner from "@/components/sale/SaleBanner";
 import OldPrice from "@/components/sale/OldPrice";
 import { cdnImg } from "@/lib/img";
 import { Home as HomeIcon, ShoppingCart, Wrench, Laptop, Gamepad2, Globe, Smartphone, Megaphone, Package, Heart, Wallet, Settings, Menu, Search, Sun, Moon, Building2, Headphones, Phone, MapPin, ShieldCheck, Truck, RotateCcw, Lock, BadgeCheck, MessageCircle, Check, X, MessagesSquare, Music2, Stethoscope, LayoutDashboard, Gift, Zap, Send, Download } from "lucide-react";
@@ -194,7 +193,7 @@ export default function Home() {
         </aside>
 
         <main className="content">
-          <SaleBanner />
+          <PromoBanner products={products} />
           <section className="g-stage" aria-label={t("اختيارات ترند", "Trend picks")}>
             <HeroRobot />
             <span className="g-arrow" aria-hidden="true"><svg viewBox="0 0 44 30"><path d="M42 15H6M16 5 6 15l10 10" fill="none" stroke="#E8FFFF" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
@@ -241,8 +240,6 @@ export default function Home() {
           <DiagnoseShowcase />
 
           <DailyGift />
-
-          <PromoBanner products={products} />
 
           <section>
             <div className="section-h"><h2>{t("خدماتنا", "Our services")}</h2></div>
