@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Gift, ShieldCheck, Microscope, ShoppingBag, CreditCard, Trophy, ChevronLeft, ChevronRight, Sparkles, Zap, Send, Percent } from "lucide-react";
+import { Gift, ShieldCheck, Microscope, ShoppingBag, CreditCard, Trophy, ChevronLeft, Sparkles, Zap, Send, Percent } from "lucide-react";
 import { useSale } from "@/hooks/useSale";
 import { fmtLibyaTime } from "@/lib/sale";
 
@@ -83,9 +83,7 @@ export default function PromoBanner({ products }: { products: Product[] }) {
         );
       })}
       <div className="pb-nav">
-        <button onClick={(e) => { e.preventDefault(); go(-1); }} aria-label="السابق"><ChevronRight size={18} /></button>
         <div className="pb-dots">{slides.map((s, k) => <button key={s.key} onClick={() => setI(k)} className={k === i ? "on" : ""} aria-label={s.title}><i style={{ animationPlayState: paused ? "paused" : "running" }} /></button>)}</div>
-        <button onClick={(e) => { e.preventDefault(); go(1); }} aria-label="التالي"><ChevronLeft size={18} /></button>
       </div>
     </section>
   );
