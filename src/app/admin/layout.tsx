@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutDashboard, Package, ShoppingBag, Users, Settings, LogOut, ChevronRight, Menu, X, Megaphone, Building2, Image as ImageIcon, Wrench, Bot, CreditCard, Zap, ShieldCheck, Gift, Store, Gamepad2, BarChart3, Cpu, Sparkles, MessageCircle } from "lucide-react";
+import { LayoutDashboard, Package, ShoppingBag, Users, Settings, LogOut, ChevronRight, Menu, X, Megaphone, Building2, Image as ImageIcon, Wrench, Bot, CreditCard, Zap, ShieldCheck, Gift, Store, Gamepad2, BarChart3, Cpu, Sparkles, MessageCircle, ExternalLink } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -90,6 +90,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* External services */}
       <div className="mb-3 border-t border-purple-500/10 pt-3">
         <p className="text-xs text-[var(--muted-2)] px-3 mb-2">مواقع وخدمات</p>
+        <a href="/" target="_blank" rel="noopener noreferrer"
+          className="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl text-sm font-bold text-purple-200 bg-purple-600/15 border border-purple-500/30 hover:bg-purple-600/25 transition-all">
+          <Store size={17} className="shrink-0" />
+          زيارة المتجر
+          <ExternalLink size={14} className="mr-auto opacity-70" />
+        </a>
         <a href="https://trendy.trendstore-ly.com" target="_blank" rel="noopener noreferrer"
           className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-[var(--muted)] hover:text-[var(--text)] hover:bg-white/5 transition-all">
           <Building2 size={17} className="shrink-0" />
