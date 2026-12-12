@@ -143,8 +143,13 @@ export default function CartPage() {
     process.env.NEXT_PUBLIC_MOBICASH_ENABLED === "true" || user?.email === ADMIN_EMAIL;
   // معاملات مخفية مؤقتاً عن الجميع (حتى الأدمن): إشعار التأكيد من معاملات لا يصل (2026-11-27).
   const moamalatVisible = process.env.NEXT_PUBLIC_MOAMALAT_ENABLED === "true";
+  // الدفع عند الاستلام (كاش) ملغى حالياً عن الزبائن — نتعامل بكل الطرق الأخرى.
+  // للإظهار مجدداً للجميع: NEXT_PUBLIC_CASH_ENABLED = true. يبقى ظاهراً للأدمن للاختبار.
+  const cashVisible =
+    process.env.NEXT_PUBLIC_CASH_ENABLED === "true" || user?.email === ADMIN_EMAIL;
   const visibleMethods = PAYMENT_METHODS.filter(pm =>
     pm.id === "moamalat" ? moamalatVisible
+      : pm.id === "cash" ? cashVisible
       : pm.id === "yusor" ? yusorVisible
       : pm.id === "masarafi" ? masarafiVisible
       : pm.id === "mobicash" ? mobicashVisible : true);
