@@ -25,15 +25,26 @@ export const maxDuration = 60;
 type Sub = {
   id: string; name: string; renews_on: string | null; notify_days: number[] | null;
   critical: boolean | null; cycle: string | null; cost: number | null; currency: string | null;
+  auto_renew: boolean | null;
   active: boolean | null; last_notified_on: string | null; last_notified_threshold: number | null;
 };
 
 const todayUTC = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const pad = (n: number) => String(n).padStart(2, "0");
 function daysUntil(renews: string): number {
   const [y, m, d] = renews.split("-").map(Number);
   if (!y || !m || !d) return NaN;
   return Math.round((Date.UTC(y, m - 1, d) - todayUTC()) / 86_400_000);
+}
+/** Next renewal date one cycle after `renews` (clamps the day to the target month's length). */
+function advanceDate(renews: string, cycle: string): string {
+  const [y, m, d] = renews.split("-").map(Number);
+  if (cycle === "yearly") return `${y + 1}-${pad(m)}-${pad(d)}`;
+  let nm = m + 1, ny = y;
+  if (nm > 12) { nm = 1; ny += 1; }
+  const daysInMonth = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${pad(nm)}-${pad(Math.min(d, daysInMonth))}`;
 }
 
 async function authed(req: NextRequest): Promise<boolean> {
@@ -86,6 +97,25 @@ async function run() {
     if (!s.renews_on) continue;
     const left = daysUntil(s.renews_on);
     if (Number.isNaN(left)) continue;
+
+    // Auto-renewing monthly/yearly services roll forward on their own once the date
+    // passes (a charge, not an expiry) — a one-time heads-up, then the next date.
+    if (left < 0 && s.auto_renew && (s.cycle === "monthly" || s.cycle === "yearly")) {
+      let next = s.renews_on; let g = 0;
+      while (daysUntil(next) < 0 && g++ < 60) next = advanceDate(next, s.cycle);
+      if (s.last_notified_on !== today) {
+        const title = `🔄 موعد تجديد: ${s.name}`;
+        const body = `حان موعد التجديد (${s.cycle === "yearly" ? "سنوي" : "شهري"}). الموعد القادم: ${next}. تأكّد أن الدفع تمّ ووسيلة الدفع فعّالة.`;
+        await notifyAdmins({ type: "warning", title, body, link: "/admin/services" }).catch(() => {});
+        await messengerOwner(`${title}\n${body}`).catch(() => {});
+        await emailOwner(title, `${body}\n\nإدارة الاشتراكات: https://trendstore-ly.com/admin/services`).catch(() => {});
+        fired.push({ name: s.name, left, channels: ["rolled-forward"] });
+      }
+      await supabaseAdmin.from("service_subscriptions")
+        .update({ renews_on: next, last_notified_on: today, last_notified_threshold: null })
+        .eq("id", s.id);
+      continue;
+    }
 
     const thresholds = (s.notify_days && s.notify_days.length ? s.notify_days : [14, 7, 3, 0]);
     // Which threshold applies today: an exact match, or -1 for anything overdue (nags daily).
