@@ -1,16 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getUser, requireAdmin } from "@/lib/apiAuth";
-import { db, maskName, settings, CONDITIONS } from "@/lib/market";
+import { db, maskName, settings, CONDITIONS, closeAuction, forfeitWinner } from "@/lib/market";
 
 type Params = Promise<{ id: string }>;
 
 export async function GET(_req: NextRequest, { params }: { params: Params }) {
   const { id } = await params;
-  const { data: l } = await db.from("market_listings").select("*").eq("id", id).maybeSingle();
+  let { data: l } = await db.from("market_listings").select("*").eq("id", id).maybeSingle();
+  if (!l) return NextResponse.json({ error: "غير موجود" }, { status: 404 });
+  // lazily resolve timed auctions when someone opens the page
+  if (l.sale_type === "auction" && l.status === "active" && l.auction_ends_at && new Date(l.auction_ends_at) < new Date()) {
+    await closeAuction(id).catch(() => {});
+    ({ data: l } = await db.from("market_listings").select("*").eq("id", id).maybeSingle());
+  } else if (l.status === "ended" && l.complete_deadline && new Date(l.complete_deadline) < new Date()) {
+    await forfeitWinner(id).catch(() => {});
+    ({ data: l } = await db.from("market_listings").select("*").eq("id", id).maybeSingle());
+  }
   if (!l) return NextResponse.json({ error: "غير موجود" }, { status: 404 });
   const user = await getUser().catch(() => null);
   const owner = user?.id === l.seller_id;
-  if (!["active", "reserved", "sold"].includes(l.status) && !owner && !(await requireAdmin()).ok) return NextResponse.json({ error: "غير موجود" }, { status: 404 });
+  if (!["active", "reserved", "sold", "ended"].includes(l.status) && !owner && !(await requireAdmin()).ok) return NextResponse.json({ error: "غير موجود" }, { status: 404 });
   const { data: prof } = await db.from("profiles").select("full_name,created_at").eq("id", l.seller_id).maybeSingle();
   const { count: sold } = await db.from("market_orders").select("id", { count: "exact", head: true }).eq("seller_id", l.seller_id).eq("status", "completed");
   let report = null;
@@ -25,6 +34,7 @@ export async function GET(_req: NextRequest, { params }: { params: Params }) {
     listing: owner ? l : pub, owner,
     seller: { name: maskName(prof?.full_name), since: prof?.created_at || null, completed_sales: sold || 0 },
     report, protection_days: s.protection_days,
+    isWinner: !!user && user.id === l.winner_id, bid_deposit: s.bid_deposit, auction_complete_hours: s.auction_complete_hours,
   });
 }
 

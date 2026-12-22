@@ -465,7 +465,9 @@ align-items: center;
 .home2 .cartdot{ position:relative; }
 .home2 .cartdot i{ position:absolute;top:-5px;inset-inline-end:-5px;background:var(--brand);color:#fff;font-size:10px;font-style:normal;min-width:17px;height:17px;border-radius:9px;display:grid;place-items:center;padding:0 4px; }
 .home2 .shell{ display:grid;grid-template-columns:248px 1fr;gap:22px;max-width:1200px;margin:0 auto;padding:20px 16px 0; }
-.home2 .sidebar{ position:sticky;top:82px;align-self:start;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px;height:max-content;transition:.2s; }
+.home2 .sidebar{ position:sticky;top:82px;align-self:start;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px;max-height:calc(100vh - 98px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;transition:.2s; }
+.home2 .sidebar::-webkit-scrollbar{ width:7px; }
+.home2 .sidebar::-webkit-scrollbar-thumb{ background:var(--line);border-radius:999px; }
 .home2 .side-head{ display:flex;align-items:center;gap:9px;padding:6px 6px 12px;border-bottom:1px solid var(--line);margin-bottom:8px; }
 .home2 .side-head .collapse{ margin-inline-start:auto;width:30px;height:30px;border-radius:9px;border:1px solid var(--line);display:grid;place-items:center;color:var(--muted); }
 .home2 .side-group{ font-size:11px;color:var(--muted);font-weight:800;padding:10px 10px 4px; }
@@ -1492,3 +1494,6 @@ html.light .sbx-drop{background:rgba(255,255,255,.97);color:#18232c}
 .pc-on:disabled{opacity:.6}
 .pc-later{background:transparent;color:var(--muted);border:1px solid var(--border,rgba(255,255,255,.2)) !important}
 .pushcard-x{position:absolute;top:8px;inset-inline-start:8px;background:none;border:0;color:var(--muted);cursor:pointer;padding:4px}
+
+/* checkout sheet open: keep floating cards off the sheet's buttons */
+body.sheet-open .pushcard, body.sheet-open .holo { display: none !important; }

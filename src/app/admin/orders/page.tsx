@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Search, X, Package, Phone, Mail, MapPin, Calendar, CreditCard, Eye, ChevronDown, ShoppingCart, Printer, ExternalLink } from "lucide-react";
+import { Search, X, Package, Phone, Mail, MapPin, Calendar, CreditCard, Eye, ChevronDown, ShoppingCart, Printer, ExternalLink, MessageCircle } from "lucide-react";
+import OrderChat from "@/components/OrderChat";
 import { supabase } from "@/lib/supabaseClient";
 
 type Product = {
@@ -22,9 +23,15 @@ type StoreOrder = {
   notes?: string;
   payment_method?: string;
   payment_status?: string;
+  delivery_method?: string;
+  pickup_branch?: string | null;
+  phone?: string | null;
+  unread?: number;
   products?: Product[];
   user_id?: string;
   profiles?: { full_name?: string; phone?: string; email?: string };
+  reject_reason?: string | null;
+  admin_log?: { at: string; by?: string; status?: string; payment_status?: string; note?: string }[];
 };
 
 type SheinOrder = {
@@ -45,13 +52,16 @@ const statusColors: Record<string, string> = {
   shipped:    "bg-purple-500/20 text-purple-400 border-purple-500/30",
   delivered:  "bg-green-500/20 text-green-400 border-green-500/30",
   cancelled:  "bg-red-500/20 text-red-400 border-red-500/30",
+  rejected:   "bg-rose-600/20 text-rose-300 border-rose-500/40",
   paid:       "bg-green-500/20 text-green-400 border-green-500/30",
 };
 
 const statusLabels: Record<string, string> = {
-  pending: "انتظار", processing: "تجهيز", shipped: "شحن",
+  pending: "معلّق", processing: "تجهيز", shipped: "شحن",
   delivered: "تسليم", cancelled: "ملغي",
 };
+// Store orders can also be refused (SHEIN orders keep their own app's statuses).
+const storeStatusLabels: Record<string, string> = { ...statusLabels, rejected: "مرفوض" };
 
 const paymentLabels: Record<string, string> = {
   cash_on_delivery: "دفع عند الاستلام",
@@ -76,7 +86,7 @@ const payColors: Record<string, string> = {
 
 const sheinStatuses = ["الكل", "pending", "processing", "shipped", "delivered", "cancelled", "paid"];
 
-const storeStatuses = ["الكل", "pending", "processing", "shipped", "delivered", "cancelled"];
+const storeStatuses = ["الكل", "pending", "processing", "shipped", "delivered", "cancelled", "rejected"];
 
 function fmtDate(iso?: string) {
   if (!iso) return "—";
@@ -86,10 +96,11 @@ function fmtDate(iso?: string) {
     d.toLocaleTimeString("ar-LY", { hour: "2-digit", minute: "2-digit" });
 }
 
-function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: { order: StoreOrder; onClose: () => void; onStatusChange: (id: string, s: string) => void; onPaymentChange: (id: string, p: string) => void }) {
+function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange, onChat }: { order: StoreOrder; onClose: () => void; onStatusChange: (id: string, s: string) => void; onPaymentChange: (id: string, p: string) => void; onChat: () => void }) {
   const [status, setStatus] = useState(order.status);
   const [saving, setSaving] = useState(false);
   const [payBusy, setPayBusy] = useState(false);
+  const [note, setNote] = useState("");
   const pay = order.payment_status || "pending";
 
   // Marking "paid" books the sale in the POS (DB trigger), so it asks first.
@@ -100,25 +111,41 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
     const r = await fetch("/api/admin/orders", {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token}` },
-      body: JSON.stringify({ table: "store", id: order.id, payment_status: next }),
+      body: JSON.stringify({ table: "store", id: order.id, payment_status: next, reason: note.trim() || undefined }),
     });
     setPayBusy(false);
-    if (r.ok) onPaymentChange(order.id, next); else alert("تعذّر تحديث حالة الدفع");
+    if (r.ok) { onPaymentChange(order.id, next); setNote(""); } else alert("تعذّر تحديث حالة الدفع");
   }
 
-  async function save() {
+  async function save(next = status) {
+    // Refusing/cancelling needs a written reason (sent to the customer too).
+    if (["rejected", "cancelled"].includes(next) && !note.trim()) {
+      alert(next === "rejected" ? "اكتب سبب الرفض في مربع الملاحظة أولاً" : "اكتب سبب الإلغاء في مربع الملاحظة أولاً");
+      return;
+    }
     setSaving(true);
     const { data: { session } } = await supabase.auth.getSession();
-    await fetch("/api/admin/orders", {
+    const r = await fetch("/api/admin/orders", {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${session?.access_token}`,
       },
-      body: JSON.stringify({ table: "store", id: order.id, status }),
+      body: JSON.stringify({ table: "store", id: order.id, status: next, reason: note.trim() || undefined }),
     });
-    onStatusChange(order.id, status);
     setSaving(false);
+    if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || "تعذّر تحديث حالة الطلب"); return; }
+    setStatus(next);
+    onStatusChange(order.id, next);
+    setNote("");
+  }
+
+  // Quick actions for a pending order: cancel or refuse (the customer is notified with the reason).
+  async function quick(next: "cancelled" | "rejected") {
+    if (!note.trim()) { alert(next === "rejected" ? "اكتب سبب الرفض في مربع الملاحظة أولاً" : "اكتب سبب الإلغاء في مربع الملاحظة أولاً"); return; }
+    const msg = next === "cancelled" ? "إلغاء هذا الطلب؟ سيصل الزبون إشعار بالإلغاء والسبب." : "رفض هذا الطلب؟ سيصل الزبون إشعار بأن طلبه لم يُقبل مع السبب.";
+    if (!confirm(msg)) return;
+    await save(next);
   }
 
   return (
@@ -135,6 +162,13 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
             <p className="text-[var(--muted-2)] text-xs mt-0.5 font-mono">#{order.id.slice(0, 8).toUpperCase()}</p>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              onClick={onChat}
+              className="relative flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-300 hover:bg-purple-500/25 text-sm font-bold transition-all"
+            >
+              <MessageCircle size={14} /> مراسلة الزبون
+              {!!order.unread && <span className="absolute -top-1.5 -start-1.5 min-w-5 h-5 px-1 rounded-full bg-rose-500 text-white text-[11px] font-black flex items-center justify-center">{order.unread}</span>}
+            </button>
             <button
               onClick={() => window.print()}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 border border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)] text-sm transition-all"
@@ -154,8 +188,8 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
             <div className="bg-[var(--input)] rounded-2xl p-4 space-y-1">
               <p className="text-[var(--muted-2)] text-xs mb-2">بيانات الزبون</p>
               <p className="font-bold text-[var(--text)]">{order.profiles?.full_name || "—"}</p>
-              {order.profiles?.phone && (
-                <p className="text-[var(--muted)] text-sm flex items-center gap-1.5"><Phone size={12} />{order.profiles.phone}</p>
+              {(order.phone || order.profiles?.phone) && (
+                <a href={`tel:${order.phone || order.profiles?.phone}`} dir="ltr" className="text-[var(--muted)] text-sm flex items-center gap-1.5 hover:text-purple-400"><Phone size={12} />{order.phone || order.profiles?.phone}</a>
               )}
               {order.profiles?.email && (
                 <p className="text-[var(--muted)] text-sm flex items-center gap-1.5"><Mail size={12} />{order.profiles.email}</p>
@@ -165,6 +199,9 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
               <p className="text-[var(--muted-2)] text-xs mb-2">تفاصيل الطلب</p>
               <p className="text-[var(--muted)] text-sm flex items-center gap-1.5">
                 <Calendar size={12} />{fmtDate(order.created_at)}
+              </p>
+              <p className={`text-sm font-bold ${order.delivery_method === "pickup" ? "text-amber-300" : "text-sky-300"}`}>
+                {order.delivery_method === "pickup" ? `🏪 استلام من المحل${order.pickup_branch ? ` — فرع ${order.pickup_branch}` : ""}` : "🚚 توصيل"}
               </p>
               {order.address_text && (
                 <p className="text-[var(--muted)] text-sm flex items-center gap-1.5">
@@ -235,6 +272,19 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
             </div>
           )}
 
+          {/* Action note / rejection reason — required on refuse/cancel, sent to the customer */}
+          <div className="bg-amber-500/5 border border-amber-500/25 rounded-2xl p-4">
+            <p className="text-amber-300 text-xs mb-2 font-bold">ملاحظة الإجراء / سبب الرفض <span className="font-normal text-[var(--muted-2)]">(إلزامية عند الرفض أو الإلغاء — تُرسَل للزبون وتُسجَّل)</span></p>
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={2}
+              maxLength={600}
+              placeholder="مثال: نفد المخزون · الزبون طلب الإلغاء · تم التأكيد هاتفياً…"
+              className="w-full px-3 py-2 rounded-xl bg-black/20 border border-[var(--border)] text-[var(--text)] text-sm focus:outline-none focus:border-amber-400/60 resize-none"
+            />
+          </div>
+
           {/* Payment status */}
           <div className="bg-[var(--input)] rounded-2xl p-4">
             <p className="text-[var(--muted-2)] text-xs mb-2">حالة الدفع</p>
@@ -254,6 +304,18 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
             </div>
           </div>
 
+          {/* Pending: cancel / refuse in one tap */}
+          {order.status === "pending" && (
+            <div className="bg-[var(--input)] rounded-2xl p-4">
+              <p className="text-[var(--muted-2)] text-xs mb-1">طلب معلّق</p>
+              <p className="text-[var(--muted)] text-xs mb-3 leading-relaxed">يُلغى تلقائياً بعد 48 ساعة من إنشائه إذا لم يتم عليه أي إجراء ولم يُدفع.</p>
+              <div className="flex gap-2 flex-wrap">
+                <button onClick={() => quick("cancelled")} disabled={saving} className="px-4 py-2 rounded-xl bg-red-600/75 text-white text-sm font-bold disabled:opacity-40">إلغاء الطلب</button>
+                <button onClick={() => quick("rejected")} disabled={saving} className="px-4 py-2 rounded-xl border border-rose-500/50 text-rose-300 text-sm font-bold disabled:opacity-40">رفض الطلب</button>
+              </div>
+            </div>
+          )}
+
           {/* Status update */}
           <div className="bg-[var(--input)] rounded-2xl p-4">
             <p className="text-[var(--muted-2)] text-xs mb-3">تغيير حالة الطلب</p>
@@ -264,12 +326,12 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
                 className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--input)] border border-purple-500/30 text-[var(--text)] text-sm focus:outline-none focus:border-purple-500/60 transition-all"
                 style={{ background: "var(--bg)" }}
               >
-                {Object.entries(statusLabels).map(([val, lbl]) => (
+                {Object.entries(storeStatusLabels).map(([val, lbl]) => (
                   <option key={val} value={val}>{lbl}</option>
                 ))}
               </select>
               <button
-                onClick={save}
+                onClick={() => save()}
                 disabled={saving || status === order.status}
                 className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-blue-500 text-white font-bold text-sm hover:opacity-90 transition-opacity disabled:opacity-40"
               >
@@ -277,6 +339,32 @@ function StoreDetailModal({ order, onClose, onStatusChange, onPaymentChange }: {
               </button>
             </div>
           </div>
+
+          {/* Rejection reason (if any) */}
+          {order.reject_reason && (
+            <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4">
+              <p className="text-rose-300 text-xs mb-1 font-bold">سبب الرفض / الإلغاء</p>
+              <p className="text-[var(--text)] text-sm whitespace-pre-wrap">{order.reject_reason}</p>
+            </div>
+          )}
+
+          {/* Action log — who did what, when, and the note */}
+          {!!order.admin_log?.length && (
+            <div className="bg-black/20 border border-[var(--border)] rounded-2xl p-4">
+              <p className="text-[var(--muted-2)] text-xs mb-2">سجل الإجراءات</p>
+              <ul className="space-y-2 text-xs">
+                {[...order.admin_log].reverse().map((e, i) => (
+                  <li key={i} className="border-s-2 border-purple-500/30 ps-2.5">
+                    <div className="text-[var(--muted)]"><span className="text-[var(--muted-2)]">{fmtDate(e.at)}</span> · <b className="text-[var(--text)]">{e.by || "موظف"}</b>
+                      {e.status && <> — الحالة: {storeStatusLabels[e.status] || e.status}</>}
+                      {e.payment_status && <> — الدفع: {payLabels[e.payment_status] || e.payment_status}</>}
+                    </div>
+                    {e.note && <div className="text-[var(--text)] mt-0.5">📝 {e.note}</div>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -293,6 +381,7 @@ export default function AdminOrders() {
   const [storeSearch, setStoreSearch] = useState("");
   const [storeStatus, setStoreStatus] = useState("الكل");
   const [selectedOrder, setSelectedOrder] = useState<StoreOrder | null>(null);
+  const [chatOrder, setChatOrder] = useState<StoreOrder | null>(null);
 
   // Shein orders
   const [sheinOrders, setSheinOrders] = useState<SheinOrder[]>([]);
@@ -310,6 +399,7 @@ export default function AdminOrders() {
     if (storeSearch) r = r.filter(o =>
       o.profiles?.full_name?.toLowerCase().includes(storeSearch.toLowerCase()) ||
       o.profiles?.phone?.includes(storeSearch) ||
+      o.phone?.includes(storeSearch) ||
       o.id.toLowerCase().includes(storeSearch.toLowerCase())
     );
     setStoreFiltered(r);
@@ -328,12 +418,31 @@ export default function AdminOrders() {
 
   async function fetchStore() {
     setStoreLoading(true);
-    const { data } = await supabase
-      .from("store_orders")
-      .select("*, profiles(full_name, phone, email)")
-      .order("created_at", { ascending: false });
-    setStoreOrders(data || []);
+    // cancel orders untouched for 48 h before listing (never blocks the list)
+    const { data: { session } } = await supabase.auth.getSession();
+    const auth = { Authorization: `Bearer ${session?.access_token}` };
+    try { await fetch("/api/admin/orders", { method: "POST", headers: auth }); } catch { /* ignore */ }
+    // all customers' orders come from the server (service role), not the browser client
+    let list: StoreOrder[] = [];
+    try {
+      const r = await fetch("/api/admin/orders", { headers: auth, cache: "no-store" });
+      const d = await r.json();
+      if (Array.isArray(d)) list = d;
+    } catch { /* ignore */ }
+    setStoreOrders(list);
     setStoreLoading(false);
+    // opened from a "customer replied" notification: /admin/orders?chat=<id>
+    try {
+      const cid = new URLSearchParams(window.location.search).get("chat");
+      const hit = cid && list.find((o) => o.id === cid);
+      if (hit) openChat(hit);
+    } catch { /* ignore */ }
+  }
+
+  function openChat(o: StoreOrder) {
+    setChatOrder(o);
+    setStoreOrders((prev) => prev.map((x) => (x.id === o.id ? { ...x, unread: 0 } : x)));
+    setSelectedOrder((s) => (s && s.id === o.id ? { ...s, unread: 0 } : s));
   }
 
   async function fetchShein() {
@@ -424,7 +533,10 @@ export default function AdminOrders() {
                       : "bg-[var(--surface)] border border-purple-500/20 text-[var(--muted)] hover:text-[var(--text)]"
                   }`}
                 >
-                  {s === "الكل" ? s : statusLabels[s] || s}
+                  {s === "الكل" ? s : storeStatusLabels[s] || s}
+                  {s === "pending" && storeOrders.some(o => o.status === "pending") && (
+                    <span className="ms-1.5 inline-flex min-w-[18px] h-[18px] px-1 items-center justify-center rounded-full bg-amber-500 text-black text-[10px] font-black">{storeOrders.filter(o => o.status === "pending").length}</span>
+                  )}
                 </button>
               ))}
             </div>
@@ -460,13 +572,19 @@ export default function AdminOrders() {
                       >
                         <td className="px-5 py-3.5 text-[var(--muted)] font-mono text-xs">#{order.id.slice(0, 8).toUpperCase()}</td>
                         <td className="px-5 py-3.5 text-[var(--text)] font-medium">{order.profiles?.full_name || "—"}</td>
-                        <td className="px-5 py-3.5 text-[var(--muted)] text-xs">{order.profiles?.phone || "—"}</td>
+                        <td className="px-5 py-3.5 text-[var(--muted)] text-xs" dir="ltr">{order.phone || order.profiles?.phone || "—"}</td>
                         <td className="px-5 py-3.5 text-purple-400 font-semibold">{order.total ? `${order.total.toLocaleString()} د.ل` : "—"}</td>
                         <td className="px-5 py-3.5 text-[var(--muted)] text-xs">{fmtDate(order.created_at)}</td>
                         <td className="px-5 py-3.5">
                           <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${statusColors[order.status] || "bg-gray-500/20 text-[var(--muted)] border-gray-500/30"}`}>
-                            {statusLabels[order.status] || order.status}
+                            {storeStatusLabels[order.status] || order.status}
                           </span>
+                          {order.delivery_method === "pickup" && (
+                            <span className="ms-1.5 px-2 py-1 rounded-full text-[11px] font-bold border bg-amber-500/15 text-amber-300 border-amber-500/30 whitespace-nowrap">🏪 {order.pickup_branch || "استلام"}</span>
+                          )}
+                          {!!order.unread && (
+                            <span className="ms-1.5 px-2 py-1 rounded-full text-[11px] font-black border bg-rose-500/20 text-rose-300 border-rose-500/40 whitespace-nowrap">💬 {order.unread} جديدة</span>
+                          )}
                         </td>
                         <td className="px-5 py-3.5">
                           <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${payColors[order.payment_status || "pending"] || payColors.pending}`}>
@@ -479,6 +597,13 @@ export default function AdminOrders() {
                             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 hover:bg-purple-500/20 transition-all text-xs"
                           >
                             <Eye size={12} /> عرض
+                          </button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); openChat(order); }}
+                            title="مراسلة الزبون"
+                            className="mt-1.5 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-300 hover:bg-blue-500/20 transition-all text-xs"
+                          >
+                            <MessageCircle size={12} /> مراسلة
                           </button>
                         </td>
                       </tr>
@@ -596,6 +721,17 @@ export default function AdminOrders() {
           onClose={() => setSelectedOrder(null)}
           onStatusChange={handleStoreStatusChange}
           onPaymentChange={handleStorePaymentChange}
+          onChat={() => openChat(selectedOrder)}
+        />
+      )}
+
+      {/* Chat with the customer about one order */}
+      {chatOrder && (
+        <OrderChat
+          orderId={chatOrder.id}
+          side="admin"
+          title={`مراسلة ${chatOrder.profiles?.full_name || "الزبون"}`}
+          onClose={() => setChatOrder(null)}
         />
       )}
     </div>

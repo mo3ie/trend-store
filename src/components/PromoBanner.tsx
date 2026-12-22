@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Gift, ShieldCheck, Microscope, ShoppingBag, CreditCard, Trophy, ChevronLeft, ChevronRight, Sparkles, Zap, Send } from "lucide-react";
+import { Gift, ShieldCheck, Microscope, ShoppingBag, CreditCard, Trophy, ChevronLeft, Sparkles, Zap, Send, Percent } from "lucide-react";
+import { useSale } from "@/hooks/useSale";
+import { fmtLibyaTime } from "@/lib/sale";
 
 type Product = { id: string; name: string; price: number; image_url?: string | null };
 type Slide = { key: string; kicker: string; title: string; sub: string; cta: string; href: string; theme: string; Icon: typeof Gift; img?: string | null };
@@ -11,9 +13,31 @@ type Slide = { key: string; kicker: string; title: string; sub: string; cta: str
  * built from live features + one real product — no stock photos.
  */
 export default function PromoBanner({ products }: { products: Product[] }) {
+  const { sale, state } = useSale();
   const deal = products.find((p) => p.image_url && !String(p.image_url).startsWith("data:")) || products.find((p) => p.image_url);
+
+  // The store offer (was the standalone «عروض ترند» banner) now leads the moving banner.
+  const WF_PHRASE = "الجمعة البيضاء";
+  const rawOfferTitle = (sale?.title || "").trim();
+  const upTo = Math.max(0, Math.min(99, Math.round(Number(sale?.upTo) || 0)));
+  const offerSub = (() => {
+    const base = upTo > 0 ? `تخفيضات تصل إلى ${upTo}% على منتجات مختارة` : (sale?.subtitle || "عروض مختارة بأسعار مميزة في محل ترند");
+    return state.locked && state.opensAt ? `${base} — الشراء يبدأ الساعة ${fmtLibyaTime(state.opensAt)}` : base;
+  })();
+  const offerSlide: Slide[] = state.on ? [{
+    key: "offer",
+    kicker: "✦ عروض حصرية لفترة محدودة",
+    title: rawOfferTitle && rawOfferTitle !== WF_PHRASE ? rawOfferTitle : "عروض ترند",
+    sub: offerSub,
+    cta: state.locked ? "تصفّح العروض" : "تسوّق العروض الآن",
+    href: "/products",
+    theme: "gold",
+    Icon: Percent,
+  }] : [];
+
   const slides: Slide[] = [
-    { key: "gift", kicker: "كل يوم 9 بالليل", title: "هدية اليوم مجاناً", sub: "جاوب سؤال اليوم وادخل السحب — نزيه وتقدر تتحقق منه بنفسك", cta: "شارك الآن", href: "/gift", theme: "gold", Icon: Gift },
+    ...offerSlide,
+    { key: "gift", kicker: "كل يوم 9 بالليل", title: "هدية اليوم مجاناً", sub: "جاوب سؤال اليوم وادخل السحب — نزيه وتقدر تتحقق منه بنفسك", cta: "شارك الآن", href: "/gift", theme: "amber", Icon: Gift },
     ...(deal ? [{ key: "deal", kicker: "وصل جديد", title: deal.name, sub: `بسعر ${deal.price} د.ل — متوفر في محل ترند`, cta: "شوف المنتج", href: `/products/${deal.id}`, theme: "cyan", Icon: Sparkles, img: deal.image_url }] : []),
     { key: "market", kicker: "جديد", title: "سوق المستعمل بضمان", sub: "بيع واشري مستعمل — ترند تمسك الفلوس لين تستلم وتتأكد", cta: "ادخل السوق", href: "/market", theme: "teal", Icon: ShieldCheck },
     { key: "deep", kicker: "5 د.ل فقط", title: "الفحص العميق للآيفون", sub: "صحة البطارية الحقيقية وأعطال النظام — من جوالك بدون كابل", cta: "افحص جهازك", href: "/deep-scan", theme: "violet", Icon: Microscope },
@@ -59,9 +83,7 @@ export default function PromoBanner({ products }: { products: Product[] }) {
         );
       })}
       <div className="pb-nav">
-        <button onClick={(e) => { e.preventDefault(); go(-1); }} aria-label="السابق"><ChevronRight size={18} /></button>
         <div className="pb-dots">{slides.map((s, k) => <button key={s.key} onClick={() => setI(k)} className={k === i ? "on" : ""} aria-label={s.title}><i style={{ animationPlayState: paused ? "paused" : "running" }} /></button>)}</div>
-        <button onClick={(e) => { e.preventDefault(); go(1); }} aria-label="التالي"><ChevronLeft size={18} /></button>
       </div>
     </section>
   );

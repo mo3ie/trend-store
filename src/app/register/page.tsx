@@ -5,6 +5,7 @@ import { Eye, EyeOff, UserPlus, Zap, CheckCircle } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { useLang } from "@/hooks/useLang";
 import LangToggle from "@/components/LangToggle";
+import GoogleSignIn from "@/components/GoogleSignIn";
 
 function GoogleIcon() {
   return (
@@ -100,10 +101,20 @@ export default function RegisterPage() {
             <h2 className="text-[var(--text)] font-bold text-lg">{t("إنشاء حساب جديد", "Create a new account")}</h2>
           </div>
 
-          <button onClick={handleGoogle} disabled={googleLoading} className="w-full flex items-center justify-center gap-3 py-3 rounded-xl border border-[var(--border)] bg-white/5 hover:bg-white/10 text-[var(--text)] font-medium text-sm transition-all hover:border-white/20 mb-4 disabled:opacity-50">
+          <div className="mb-4">
+          <GoogleSignIn
+            lang={rtl ? "ar" : "en"}
+            fallback={handleGoogle}
+            onBusy={setGoogleLoading}
+            onError={() => setError(t("تعذّر التسجيل بحساب جوجل، حاول مرة أخرى", "Google sign-up failed, please try again"))}
+            onSignedIn={() => { window.location.assign("/auth/callback"); }}
+          >
+          <button type="button" disabled={googleLoading} className="w-full flex items-center justify-center gap-3 py-3 rounded-xl border border-[var(--border)] bg-white/5 hover:bg-white/10 text-[var(--text)] font-medium text-sm transition-all hover:border-white/20 disabled:opacity-50">
             {googleLoading ? <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <GoogleIcon />}
             {t("التسجيل بحساب جوجل", "Sign up with Google")}
           </button>
+          </GoogleSignIn>
+          </div>
 
           <div className="flex items-center gap-3 mb-4">
             <div className="flex-1 h-px bg-purple-500/20" />

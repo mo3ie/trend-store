@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { cdnImg } from "@/lib/img";
 import { createPortal } from "react-dom";
 import { X, Send, Stethoscope, Wrench, Sparkles, Volume2, VolumeX, ArrowLeft } from "lucide-react";
 import { speak, stopVoice, voiceOn, setVoiceOn } from "./trendyVoice";
@@ -94,7 +95,7 @@ export default function TrendyChat({ open, onClose, onState }: { open: boolean; 
                 <div className="tc-prods">
                   {m.products.map((p) => (
                     <a key={p.id} href={`/products/${p.id}`} className="tc-prod">
-                      {p.image_url ? <img src={p.image_url} alt="" /> : <span className="tc-noimg" />}
+                      {p.image_url ? <img src={cdnImg(p.image_url, 200)} alt="" loading="lazy" /> : <span className="tc-noimg" />}
                       <span className="tc-pn">{p.name}</span>
                       <b>{p.price} د.ل</b>
                       {!p.inStock && <em>غير متوفر</em>}

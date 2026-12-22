@@ -381,6 +381,30 @@ function Ops({ d, onUser }: { d: any; onUser: (id: string) => void }) {
   );
 }
 
+// Raw DB words → Arabic for the operations list.
+const ST_AR: Record<string, string> = {
+  pending: "معلّق", awaiting_verification: "بانتظار التحقق", paid: "مدفوع", failed: "فشل", refunded: "مُسترد",
+  processing: "قيد التجهيز", shipped: "تم الشحن", delivered: "تم التسليم", cancelled: "ملغي", canceled: "ملغي",
+  rejected: "مرفوض", completed: "مكتمل", active: "فعّال", expired: "منتهي", new: "جديد", quoted: "تم التسعير",
+  in_progress: "قيد العمل", done: "منتهي", ready: "جاهز", sold: "مُباع", open: "مفتوح", handed_over: "تم التسليم",
+  disputed: "نزاع", success: "ناجح", running: "شغّالة", paused: "متوقفة",
+};
+const PAY_AR: Record<string, string> = {
+  moamalat: "معاملات", edfali: "ادفع لي", mobicash: "موبي كاش", yusor: "يسر باي", yousrpay: "يسر باي",
+  masarafi: "مصرفي باي", masrefypay: "مصرفي باي", cash: "نقداً", wallet: "المحفظة", deep_scan: "الفحص العميق",
+  prepaid_card: "كرت شحن", transfer: "تحويل",
+};
+const stAr = (v: string) => ST_AR[v] || v;
+function opStatus(kind: string, raw: string): string {
+  const parts = String(raw || "").split(" · ").map((x) => x.trim());
+  if (kind === "order" && parts.length === 2) {
+    const [pay, st] = parts;
+    return [st && `الطلب: ${stAr(st)}`, pay && `الدفع: ${pay === "pending" ? "غير مدفوع" : stAr(pay)}`].filter(Boolean).join(" · ");
+  }
+  return parts.filter(Boolean).map(stAr).join(" · ");
+}
+const opTitle = (t: string) => String(t || "").replace(/\b[a-z_]+\b/g, (w) => PAY_AR[w] || w);
+
 function OpsList({ rows, onUser }: { rows: any[]; onUser?: (id: string) => void }) {
   return (
     <ul className="divide-y divide-[var(--border)]">
@@ -388,9 +412,9 @@ function OpsList({ rows, onUser }: { rows: any[]; onUser?: (id: string) => void 
         <li key={i} className="py-2.5 flex items-center gap-3 text-sm flex-wrap">
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-md text-white shrink-0" style={{ background: OPS[o.kind]?.color || "#64748b" }}>{OPS[o.kind]?.label || o.kind}</span>
           <span className="min-w-0 flex-1">
-            <span className="font-bold">{o.title}</span>
+            <span className="font-bold">{opTitle(o.title)}</span>
             {o.name && onUser && <> — <button onClick={() => onUser(o.user_id)} className="text-purple-400 hover:underline">{o.name}</button></>}
-            {o.status && <span className="text-xs text-[var(--muted-2)]"> · {o.status}</span>}
+            {o.status && opStatus(o.kind, o.status) && <span className="text-xs text-[var(--muted-2)]"> · {opStatus(o.kind, o.status)}</span>}
           </span>
           {o.amount != null && <span className="font-bold whitespace-nowrap">{money(o.amount)}</span>}
           <span className="text-xs text-[var(--muted-2)] whitespace-nowrap">{dt(o.at)}</span>

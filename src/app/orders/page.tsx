@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { cdnImg } from "@/lib/img";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight, ShoppingCart, User, Package, Clock, CheckCircle, Truck, XCircle,
-  ChevronDown, ChevronUp, ShoppingBag, Printer, Phone, MapPin, CreditCard, Plus,
+  ChevronDown, ChevronUp, ShoppingBag, Printer, Phone, MapPin, CreditCard, Plus, MessageCircle,
 } from "lucide-react";
+import OrderChat from "@/components/OrderChat";
 import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
 import { useLang } from "@/hooks/useLang";
@@ -15,7 +17,7 @@ type OrderItem = { id: string; name: string; price: number; quantity: number; im
 type Order = {
   id: string; created_at: string; status: string; total?: number; price?: number;
   products?: OrderItem[]; items?: OrderItem[]; address?: string; address_text?: string;
-  phone?: string; note?: string; notes?: string; payment_method?: string;
+  phone?: string; note?: string; notes?: string; payment_method?: string; unread?: number;
 };
 
 const statusConfig: Record<string, { ar: string; en: string; color: string; icon: React.ElementType; step: number }> = {
@@ -24,6 +26,7 @@ const statusConfig: Record<string, { ar: string; en: string; color: string; icon
   shipped:    { ar: "تم الشحن",      en: "Shipped",    color: "text-purple-400 border-purple-500/30 bg-purple-500/10", icon: Truck,       step: 3 },
   delivered:  { ar: "تم التسليم",    en: "Delivered",  color: "text-green-400 border-green-500/30 bg-green-500/10",   icon: CheckCircle, step: 4 },
   cancelled:  { ar: "ملغي",          en: "Cancelled",  color: "text-red-400 border-red-500/30 bg-red-500/10",          icon: XCircle,     step: 0 },
+  rejected:   { ar: "مرفوض",         en: "Not accepted", color: "text-rose-300 border-rose-500/40 bg-rose-500/10",      icon: XCircle,     step: 0 },
 };
 
 const steps = [
@@ -87,14 +90,14 @@ function PrintReceipt({ order, onClose }: { order: Order; onClose: () => void })
   );
 }
 
-function OrderCard({ order }: { order: Order }) {
+function OrderCard({ order, onChat }: { order: Order; onChat: () => void }) {
   const { t, rtl } = useLang();
   const [expanded, setExpanded] = useState(false);
   const [printing, setPrinting] = useState(false);
   const cfg = statusConfig[order.status] || statusConfig.pending;
   const StatusIcon = cfg.icon;
   const currentStep = cfg.step;
-  const isCancelled = order.status === "cancelled";
+  const isCancelled = order.status === "cancelled" || order.status === "rejected";
   const total = order.total ?? order.price;
   const items = order.products || order.items || [];
 
@@ -111,6 +114,12 @@ function OrderCard({ order }: { order: Order }) {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            {!!order.unread && (
+              <button onClick={(e) => { e.stopPropagation(); onChat(); }}
+                className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-full font-black bg-rose-500 text-white animate-pulse">
+                <MessageCircle size={12} />{order.unread}
+              </button>
+            )}
             {total != null && <span className="font-black text-base bg-gradient-to-r from-purple-400 to-blue-400 bg-clip-text text-transparent">{total.toLocaleString()} {t("د", "LYD")}</span>}
             <span className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border font-medium ${cfg.color}`}><StatusIcon size={12} />{t(cfg.ar, cfg.en)}</span>
             {expanded ? <ChevronUp size={16} className="text-[var(--muted-2)]" /> : <ChevronDown size={16} className="text-[var(--muted-2)]" />}
@@ -137,14 +146,14 @@ function OrderCard({ order }: { order: Order }) {
                 })}
               </div>
             )}
-            {isCancelled && <div className="flex items-center gap-2 text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3"><XCircle size={16} />{t("تم إلغاء هذا الطلب", "This order was cancelled")}</div>}
+            {isCancelled && <div className="flex items-center gap-2 text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3"><XCircle size={16} />{order.status === "rejected" ? t("نعتذر، لم نتمكن من قبول هذا الطلب", "Sorry, we could not accept this order") : t("تم إلغاء هذا الطلب", "This order was cancelled")}</div>}
 
             {items.length > 0 && (
               <div className="space-y-2">
                 <p className="text-[var(--muted-2)] text-xs mb-2">{t("المنتجات", "Items")} ({items.length})</p>
                 {items.map((item, idx) => (
                   <div key={idx} className="flex items-center gap-3 gp-sub rounded-xl p-3">
-                    {item.image_url ? <img src={item.image_url} className="w-12 h-12 rounded-lg object-cover border border-[var(--border)] shrink-0" alt={item.name} /> : <div className="w-12 h-12 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center shrink-0"><Package size={16} className="text-purple-400/50" /></div>}
+                    {item.image_url ? <img src={cdnImg(item.image_url, 120)} loading="lazy" className="w-12 h-12 rounded-lg object-cover border border-[var(--border)] shrink-0" alt={item.name} /> : <div className="w-12 h-12 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center shrink-0"><Package size={16} className="text-purple-400/50" /></div>}
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-[var(--text)] font-medium leading-tight">{item.name}</p>
                       {item.variants && Object.entries(item.variants).length > 0 && (
@@ -169,9 +178,15 @@ function OrderCard({ order }: { order: Order }) {
               {(order.note || order.notes) && <div className="gp-sub rounded-xl p-3 col-span-2"><p className="text-[var(--muted-2)] mb-1">{t("ملاحظة", "Note")}</p><p className="text-[var(--muted)]">{order.note || order.notes}</p></div>}
             </div>
 
-            <button onClick={(e) => { e.stopPropagation(); setPrinting(true); }} className="gp-btn gp-btn-ghost w-full text-sm">
-              <Printer size={14} />{t("طباعة الوصل", "Print receipt")}
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={(e) => { e.stopPropagation(); onChat(); }} className="gp-btn gp-btn-main w-full text-sm relative">
+                <MessageCircle size={14} />{t("مراسلة المحل", "Message the store")}
+                {!!order.unread && <span className="absolute -top-1.5 -end-1.5 min-w-5 h-5 px-1 rounded-full bg-rose-500 text-white text-[11px] font-black flex items-center justify-center">{order.unread}</span>}
+              </button>
+              <button onClick={(e) => { e.stopPropagation(); setPrinting(true); }} className="gp-btn gp-btn-ghost w-full text-sm">
+                <Printer size={14} />{t("طباعة الوصل", "Print receipt")}
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -183,7 +198,8 @@ export default function OrdersPage() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
   const { count } = useCart();
-  const { t, rtl } = useLang();
+  const { t, rtl, lang } = useLang();
+  const [chatId, setChatId] = useState<string | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState("all");
@@ -191,8 +207,21 @@ export default function OrdersPage() {
   useEffect(() => { if (!authLoading && !user) router.push("/login"); }, [user, authLoading, router]);
   useEffect(() => {
     if (!user) return;
-    fetch("/api/orders").then((r) => r.json()).then((data) => { setOrders(Array.isArray(data) ? data : []); setLoading(false); }).catch(() => setLoading(false));
+    fetch("/api/orders").then((r) => r.json()).then((data) => {
+      const list: Order[] = Array.isArray(data) ? data : [];
+      setOrders(list); setLoading(false);
+      // opened from a "message from the store" notification: /orders?chat=<id>
+      try {
+        const cid = new URLSearchParams(window.location.search).get("chat");
+        if (cid && list.some((o) => o.id === cid)) openChat(cid);
+      } catch { /* ignore */ }
+    }).catch(() => setLoading(false));
   }, [user]);
+
+  function openChat(id: string) {
+    setChatId(id);
+    setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, unread: 0 } : o)));
+  }
 
   const filterOpts = [{ key: "all", ar: "الكل", en: "All" }, ...Object.entries(statusConfig).map(([key, c]) => ({ key, ar: c.ar, en: c.en }))];
   const filtered = activeFilter === "all" ? orders : orders.filter((o) => o.status === activeFilter);
@@ -246,9 +275,10 @@ export default function OrdersPage() {
             <a href="/products" className="gp-btn gp-btn-main px-7"><ShoppingCart size={16} /> {t("تصفح المنتجات", "Browse products")}</a>
           </div>
         ) : (
-          <div className="space-y-3">{filtered.map((order) => <OrderCard key={order.id} order={order} />)}</div>
+          <div className="space-y-3">{filtered.map((order) => <OrderCard key={order.id} order={order} onChat={() => openChat(order.id)} />)}</div>
         )}
       </div>
+      {chatId && <OrderChat orderId={chatId} side="customer" lang={lang} onClose={() => setChatId(null)} />}
     </div>
   );
 }

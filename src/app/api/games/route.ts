@@ -3,6 +3,7 @@ import { getUser } from "@/lib/apiAuth";
 import { db, getQuiz, publicQuiz, priceItems, priceScore, memoryCards, memoryScore, weekStart } from "@/lib/games";
 import { libyaDay } from "@/lib/dailyGift";
 import { eligibility, signals } from "@/lib/antifraud";
+import { everWon } from "@/lib/winners";
 import { leaderboard, finalizePastWeek } from "@/lib/gameWeek";
 import { rateLimited } from "@/lib/catalog";
 
@@ -17,7 +18,7 @@ export async function GET() {
     leaderboard(ws), getQuiz(day), priceItems(day), memoryCards(day),
     db.from("game_weeks").select("prize_title").eq("week_start", ws).maybeSingle(),
   ]);
-  let mine: Record<string, { score: number; submitted: boolean }> = {}, myRank: number | null = null, myWeek = 0, blocked: string | null = null;
+  let mine: Record<string, { score: number; submitted: boolean }> = {}, myRank: number | null = null, myWeek = 0, blocked: string | null = null, alreadyWon = false;
   if (user) {
     const { data } = await db.from("game_scores").select("game,score,meta").eq("user_id", user.id).eq("day", day);
     mine = Object.fromEntries((data || []).map((r) => [r.game, { score: r.score, submitted: !!(r.meta as { submitted?: boolean })?.submitted }]));
@@ -25,12 +26,15 @@ export async function GET() {
     if (i >= 0) { myRank = i + 1; myWeek = all[i][1]; }
     const el = await eligibility(user);
     if (!el.ok) blocked = el.reason;
+    // Already won a prize before (gift or games)? They can still play for fun and
+    // the leaderboard, but the prize goes to someone new — one win per person.
+    alreadyWon = await everWon(user.id, el.ok ? el.phoneHash : null, null).catch(() => false);
   }
   const { data: last } = await db.from("game_weeks").select("week_start,prize_title,winners").not("finalized_at", "is", null).order("week_start", { ascending: false }).limit(1).maybeSingle();
   return NextResponse.json({
     day, weekStart: ws, prize: week?.prize_title || "جوائز الأسبوع من محل ترند",
     quiz: publicQuiz(quiz), price: price.map(({ id, name, image_url }) => ({ id, name, image_url })), memory: memory.map(({ k, img }) => ({ k, img })),
-    leaderboard: top.map(({ user_id: _u, ...r }) => (void _u, r)), myRank, myWeek, mine, signedIn: !!user, blocked,
+    leaderboard: top.map(({ user_id: _u, ...r }) => (void _u, r)), myRank, myWeek, mine, signedIn: !!user, blocked, alreadyWon,
     lastWeek: last ? { week: last.week_start, prize: last.prize_title, winners: (last.winners as { rank: number; name: string; score: number }[]).map(({ rank, name, score }) => ({ rank, name, score })) } : null,
   });
 }

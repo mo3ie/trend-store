@@ -15,9 +15,11 @@ type Transaction = {
   counterparty_name?: string | null;
 };
 
+// معاملات مخفية مؤقتاً حتى إصلاح إشعار التأكيد (NEXT_PUBLIC_MOAMALAT_ENABLED=true يعيدها).
+const MOAMALAT_ON = process.env.NEXT_PUBLIC_MOAMALAT_ENABLED === "true";
 const PAYMENT_METHODS = [
   { id: "edfali",       label: "ادفع لي",  icon: "🏧", desc: "محفظة ادفع لي"        },
-  { id: "moamalat",     label: "معاملات",   icon: "💳", desc: "بوابة معاملات"        },
+  ...(MOAMALAT_ON ? [{ id: "moamalat", label: "معاملات", icon: "💳", desc: "بوابة معاملات" }] : []),
   { id: "mobicash",     label: "موبي كاش",  icon: "📲", desc: "بطاقة موبي كاش"       },
   { id: "yusor",        label: "يسر باي",   icon: "💳", desc: "بطاقة مصرفية (يسر)"   },
   { id: "masarafi",     label: "مصرفي باي", icon: "🏛️", desc: "مصرف الجمهورية"      },

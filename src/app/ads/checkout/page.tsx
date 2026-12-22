@@ -28,7 +28,8 @@ interface Campaign {
 
 const PAY_METHODS = [
   { id: "edfali",   label: "ادفع لي",    labelEn: "Edfali",   tag: "ادفع", needsPhone: true  },
-  { id: "moamalat", label: "معاملات",    labelEn: "Moamalat", tag: "معاملات", needsPhone: true  },
+  // معاملات مخفية مؤقتاً حتى إصلاحها (NEXT_PUBLIC_MOAMALAT_ENABLED=true يعيدها).
+  ...(process.env.NEXT_PUBLIC_MOAMALAT_ENABLED === "true" ? [{ id: "moamalat", label: "معاملات", labelEn: "Moamalat", tag: "معاملات", needsPhone: true }] : []),
   { id: "mobicash", label: "موبي كاش",   labelEn: "MobiCash", tag: "موبي", needsPhone: false, needsCard: true },
   { id: "wallet",   label: "المحفظة",    labelEn: "Wallet",   tag: "محفظة", needsPhone: false },
 ];

@@ -10,7 +10,7 @@ import { useLang } from "@/hooks/useLang";
 import { useTheme } from "@/hooks/useTheme";
 import { fbPalette, FB_FONT } from "@/lib/fbTheme";
 
-export type FbSection = "home" | "pages" | "ads" | "bot" | "studio" | "billing";
+export type FbSection = "home" | "pages" | "ads" | "bot" | "studio" | "billing" | "shein" | "support" | "tpl";
 
 /**
  * The one top bar of every «أدوات فيسبوك» screen. On phones the section links hide
@@ -23,13 +23,18 @@ export default function FbHeader({ active, mobileNav = false }: { active: FbSect
   const P = fbPalette(!dark);
   const [initial, setInitial] = useState("؟");
   const [signed, setSigned] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
+    supabase.auth.getUser().then(async ({ data }) => {
       const u = data.user;
       setSigned(!!u);
       const name = (u?.user_metadata?.full_name as string) || (u?.user_metadata?.name as string) || u?.email || "";
       if (name) setInitial(name.trim().slice(0, 1).toUpperCase());
+      if (u) {
+        const { data: p } = await supabase.from("profiles").select("role").eq("id", u.id).single();
+        setIsAdmin(p?.role === "admin");
+      }
     });
   }, []);
 
@@ -39,14 +44,18 @@ export default function FbHeader({ active, mobileNav = false }: { active: FbSect
     try { localStorage.setItem("theme", nextLight ? "light" : "dark"); } catch {}
   };
 
-  const links: [FbSection, string, string][] = [
+  const allLinks: [FbSection, string, string, boolean?][] = [
     ["home", t("الرئيسية", "Home"), "/facebook"],
     ["pages", t("صفحاتي", "My Pages"), "/facebook/pages"],
     ["ads", t("الإعلانات", "Ads"), "/ads"],
     ["bot", t("الرد الآلي", "Auto-Reply"), "/bot"],
+    ["shein", t("حاسبة التعليقات", "Comment Quoter"), "/admin/shein-posts", true],
+    ["support", t("طلبات الدعم", "Support"), "/admin/support", true],
+    ["tpl", t("صيغ الرسائل", "Bot Text"), "/admin/bot-templates", true],
     ["studio", t("الموظف الذكي", "AI Employee"), "/studio"],
     ["billing", t("الاشتراكات", "Subscriptions"), "/subscriptions"],
   ];
+  const links = allLinks.filter((l) => !l[3] || isAdmin) as [FbSection, string, string][];
 
   return (
     <header className={`fbh ${mobileNav ? "fbh-mnav" : ""}`} style={{ background: P.surface, borderBottom: `1px solid ${P.border}`, color: P.text, fontFamily: FB_FONT, ["--fbh-muted" as string]: P.muted, ["--fbh-border" as string]: P.border, ["--fbh-soft" as string]: P.soft, ["--fbh-on" as string]: P.chipBlue, ["--fbh-ontext" as string]: P.blueText }}>

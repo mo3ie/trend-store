@@ -1,18 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { cdnImg } from "@/lib/img";
+import { createPortal } from "react-dom";
 import { useSale } from "@/hooks/useSale";
 import OldPrice from "@/components/sale/OldPrice";
 import { fmtLibyaTime, fmtCountdown } from "@/lib/sale";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight, ShoppingCart, User, Package,
-  Trash2, Plus, Minus, ShoppingBag, MapPin, CreditCard, X,
+  Trash2, Plus, Minus, ShoppingBag, MapPin, CreditCard, X, Store, Truck, Phone,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 const MapPicker = dynamic(() => import("@/components/MapPicker"), { ssr: false });
 import NotificationBell from "@/components/NotificationBell";
 import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/lib/supabaseClient";
+import { normalizeLyPhone } from "@/lib/phone";
 import { useCart } from "@/hooks/useCart";
 import { useLang } from "@/hooks/useLang";
 import LangToggle from "@/components/LangToggle";
@@ -96,6 +100,32 @@ export default function CartPage() {
   const [mcOtp,         setMcOtp]         = useState("");
   const [orderId,       setOrderId]       = useState<string | null>(null);
   const [payError,      setPayError]      = useState("");
+  // How the order is received: home delivery or pickup from one of the shop branches.
+  const [fulfil,        setFulfil]        = useState<"delivery" | "pickup">("delivery");
+  const [branches,      setBranches]      = useState<{ name: string; addrAr?: string; addrEn?: string; phone?: string }[]>([]);
+  const [pickupBranch,  setPickupBranch]  = useState("");
+  // Contact phone — REQUIRED for every order (prefilled from the profile when known).
+  const [contactPhone,  setContactPhone]  = useState("");
+
+  // while the checkout sheet is open, floating cards (push prompt, robot) stay out of its way
+  useEffect(() => {
+    document.body.classList.toggle("sheet-open", !!step);
+    return () => document.body.classList.remove("sheet-open");
+  }, [step]);
+
+  useEffect(() => {
+    fetch("/api/site-settings").then(r => r.json()).then(d => {
+      const list = Array.isArray(d?.branches) ? d.branches.filter((b: { name?: string }) => b?.name) : [];
+      setBranches(list);
+      if (list.length) setPickupBranch(list[0].name);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    supabase.from("profiles").select("phone").eq("id", user.id).maybeSingle()
+      .then(({ data }) => { if (data?.phone) setContactPhone(p => p || String(data.phone)); });
+  }, [user]);
 
   useEffect(() => {
     if (user) {
@@ -105,14 +135,21 @@ export default function CartPage() {
     }
   }, [user]);
 
-  const yusorVisible =
-    process.env.NEXT_PUBLIC_YUSOR_ENABLED === "true" || user?.email === ADMIN_EMAIL;
-  const masarafiVisible =
-    process.env.NEXT_PUBLIC_MASARAFI_ENABLED === "true" || user?.email === ADMIN_EMAIL;
-  const mobicashVisible =
-    process.env.NEXT_PUBLIC_MOBICASH_ENABLED === "true" || user?.email === ADMIN_EMAIL;
+  // البوابات الحيّة في الإنتاج (مفعّلة على كل التطبيقات، وظاهرة للزبائن في موقع شي إن):
+  // يُسر · مصرفي · موبي كاش — نعرضها للزبائن. للإخفاء مؤقتاً اضبط المتغيّر = "false".
+  const yusorVisible    = process.env.NEXT_PUBLIC_YUSOR_ENABLED    !== "false";
+  const masarafiVisible = process.env.NEXT_PUBLIC_MASARAFI_ENABLED !== "false";
+  const mobicashVisible = process.env.NEXT_PUBLIC_MOBICASH_ENABLED !== "false";
+  // معاملات مخفية مؤقتاً عن الجميع: إشعار التأكيد من معاملات لا يصل (2026-11-27) — لا تعمل.
+  const moamalatVisible = process.env.NEXT_PUBLIC_MOAMALAT_ENABLED === "true";
+  // الدفع عند الاستلام (كاش) ملغى حالياً عن الزبائن — نتعامل بكل الطرق الأخرى.
+  // للإظهار مجدداً للجميع: NEXT_PUBLIC_CASH_ENABLED = true. يبقى ظاهراً للأدمن للاختبار.
+  const cashVisible =
+    process.env.NEXT_PUBLIC_CASH_ENABLED === "true" || user?.email === ADMIN_EMAIL;
   const visibleMethods = PAYMENT_METHODS.filter(pm =>
-    pm.id === "yusor" ? yusorVisible
+    pm.id === "moamalat" ? moamalatVisible
+      : pm.id === "cash" ? cashVisible
+      : pm.id === "yusor" ? yusorVisible
       : pm.id === "masarafi" ? masarafiVisible
       : pm.id === "mobicash" ? mobicashVisible : true);
 
@@ -132,6 +169,14 @@ export default function CartPage() {
   }
 
   async function submitAddress() {
+    if (!contactPhone.trim()) { setPayError(t("يرجى إدخال رقم هاتف للتواصل معك", "Please enter a phone number so we can contact you")); return; }
+    if (!normalizeLyPhone(contactPhone)) { setPayError(t("رقم الهاتف غير صحيح — مثال: 0912345678", "Invalid phone number — e.g. 0912345678")); return; }
+    if (fulfil === "pickup") {
+      if (branches.length && !pickupBranch) { setPayError(t("اختر الفرع اللي تبي تستلم منه", "Choose the branch to pick up from")); return; }
+      setPayError("");
+      setStep("payment");
+      return;
+    }
     if (!chosenAddress.trim() && selectedAddr !== "__new") { setPayError(t("يرجى اختيار أو إدخال عنوان", "Please select or enter an address")); return; }
     if (selectedAddr === "__new" && !newAddrText.trim()) { setPayError(t("يرجى إدخال العنوان", "Please enter an address")); return; }
     setPayError("");
@@ -146,7 +191,10 @@ export default function CartPage() {
         items: items.map(i => ({ id: i.id, name: i.name, price: i.price, quantity: i.quantity, image_url: i.image_url, variants: i.variants })),
         total,
         notes: notes.trim() || null,
-        address_text: chosenAddress,
+        address_text: fulfil === "pickup" ? null : chosenAddress,
+        delivery_method: fulfil,
+        pickup_branch: fulfil === "pickup" ? pickupBranch || null : null,
+        phone: normalizeLyPhone(contactPhone) || contactPhone.trim(),
         payment_method: paymentMethod,
       }),
     });
@@ -440,7 +488,7 @@ export default function CartPage() {
                 <div key={item.cartKey} className="gp-panel gp-line flex items-center gap-4">
                   <a href={`/products/${item.id}`}>
                     {item.image_url ? (
-                      <img src={item.image_url} alt={item.name} className="gp-line-img" />
+                      <img src={cdnImg(item.image_url, 160)} alt={item.name} loading="lazy" className="gp-line-img" />
                     ) : (
                       <div className="w-16 h-16 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center shrink-0">
                         <Package size={22} className="text-purple-400/40" />
@@ -545,10 +593,10 @@ export default function CartPage() {
       {/* ════════════════════════════════════════════════════
           CHECKOUT MODAL
           ════════════════════════════════════════════════════ */}
-      {step && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-end md:items-center justify-center p-0 md:p-4"
+      {step && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[70] flex items-end md:items-center justify-center p-0 md:p-4"
           onClick={(e) => { if (e.target === e.currentTarget && !ordering) closeModal(); }}>
-          <div className="bg-white rounded-3xl md:rounded-3xl rounded-b-none w-full md:w-[400px] max-h-[92vh] overflow-y-auto shadow-[0_24px_60px_rgba(0,0,0,0.35)]" dir={rtl ? "rtl" : "ltr"}
+          <div className="bg-white rounded-3xl md:rounded-3xl rounded-b-none w-full md:w-[400px] max-h-[92vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] shadow-[0_24px_60px_rgba(0,0,0,0.35)]" dir={rtl ? "rtl" : "ltr"}
             style={{ animation: "slideUp 0.25s cubic-bezier(0.22,1,0.36,1)" }}>
             <style>{`@keyframes slideUp { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }`}</style>
 
@@ -556,14 +604,55 @@ export default function CartPage() {
             {step === "address" && (
               <div className="p-6">
                 <div className="flex items-center justify-between mb-5">
-                  <h3 className="text-lg font-black text-gray-900">{t("عنوان التسليم", "Delivery address")}</h3>
+                  <h3 className="text-lg font-black text-gray-900">{t("طريقة الاستلام", "How to receive it")}</h3>
                   <button onClick={closeModal} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-[var(--muted-2)] hover:bg-gray-200 transition-colors">
                     <X size={16} />
                   </button>
                 </div>
 
+                {/* Delivery or pickup */}
+                <div className="grid grid-cols-2 gap-2 mb-4">
+                  {([
+                    { id: "delivery", icon: Truck, ar: "توصيل", en: "Delivery" },
+                    { id: "pickup",   icon: Store, ar: "استلام من المحل", en: "Pick up in store" },
+                  ] as const).map(o => {
+                    const on = fulfil === o.id;
+                    const Icon = o.icon;
+                    return (
+                      <button key={o.id} type="button" onClick={() => { setFulfil(o.id); setPayError(""); }}
+                        className={`flex flex-col items-center gap-1.5 py-3 rounded-2xl border-2 text-sm font-bold transition-all ${on ? "border-purple-500 bg-purple-50 text-purple-700" : "border-gray-100 bg-gray-50 text-gray-700 hover:border-purple-300"}`}>
+                        <Icon size={20} className={on ? "text-purple-600" : "text-[var(--muted)]"} />
+                        {t(o.ar, o.en)}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Pickup: choose the branch */}
+                {fulfil === "pickup" && (
+                  <div className="space-y-2 mb-2">
+                    {branches.length === 0 && (
+                      <p className="text-sm text-gray-700 bg-gray-50 rounded-2xl p-3.5">{t("تستلم طلبك من محل ترند — نتواصل معاك لما يكون جاهز.", "Pick up your order at the Trend shop — we'll contact you when it's ready.")}</p>
+                    )}
+                    {branches.map(b => {
+                      const on = pickupBranch === b.name;
+                      return (
+                        <button key={b.name} type="button" onClick={() => setPickupBranch(b.name)}
+                          className={`w-full flex items-start gap-3 p-3.5 rounded-2xl border-2 text-start transition-all ${on ? "border-purple-500 bg-purple-50" : "border-gray-100 bg-gray-50 hover:border-purple-300"}`}>
+                          <Store size={18} className={`shrink-0 mt-0.5 ${on ? "text-purple-600" : "text-[var(--muted)]"}`} />
+                          <div className="flex-1 min-w-0">
+                            <p className={`font-bold text-sm ${on ? "text-purple-700" : "text-gray-800"}`}>{t("فرع", "Branch")} {b.name}</p>
+                            {(rtl ? b.addrAr : b.addrEn || b.addrAr) && <p className="text-gray-500 text-xs mt-0.5 leading-relaxed">{rtl ? b.addrAr : b.addrEn || b.addrAr}</p>}
+                          </div>
+                        </button>
+                      );
+                    })}
+                    <p className="text-xs text-gray-500 leading-relaxed pt-1">{t("نجهّز طلبك في الفرع ونبلغك لما يكون جاهز للاستلام.", "We prepare your order at the branch and let you know when it's ready.")}</p>
+                  </div>
+                )}
+
                 {/* Saved addresses */}
-                {addresses.length > 0 && (
+                {fulfil === "delivery" && addresses.length > 0 && (
                   <div className="space-y-2 mb-4">
                     {addresses.map((addr) => (
                       <button key={addr.id} onClick={() => setSelectedAddr(addr.id)}
@@ -586,7 +675,7 @@ export default function CartPage() {
                 )}
 
                 {/* New address input */}
-                {(selectedAddr === "__new" || addresses.length === 0) && (
+                {fulfil === "delivery" && (selectedAddr === "__new" || addresses.length === 0) && (
                   <div className="space-y-3">
                     <textarea
                       value={newAddrText}
@@ -623,6 +712,24 @@ export default function CartPage() {
                     )}
                   </div>
                 )}
+
+                {/* Contact phone — required */}
+                <div className="mt-4">
+                  <label className="block text-sm font-bold text-gray-800 mb-1.5">
+                    {t("رقم الهاتف للتواصل", "Contact phone")} <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Phone size={16} className="absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--muted)] pointer-events-none" />
+                    <input
+                      type="tel" inputMode="tel" autoComplete="tel" dir="ltr" required
+                      value={contactPhone}
+                      onChange={e => { setContactPhone(e.target.value); if (payError) setPayError(""); }}
+                      placeholder="09X XXX XXXX"
+                      className="w-full ps-10 pe-4 py-3 rounded-xl bg-gray-50 border border-gray-200 text-gray-900 text-sm text-start focus:outline-none focus:border-purple-400 transition-all placeholder:text-[var(--muted)]"
+                    />
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">{t("نتواصل معاك عليه بخصوص الطلب", "We'll call you on it about the order")}</p>
+                </div>
 
                 {payError && <p className="text-red-500 text-sm mt-3">⚠️ {payError}</p>}
 
@@ -940,7 +1047,7 @@ export default function CartPage() {
             )}
           </div>
         </div>
-      )}
+      , document.body)}
     </div>
   );
 }

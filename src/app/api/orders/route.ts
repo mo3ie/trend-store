@@ -1,8 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
 import { saleState, SALE_LOCK_MESSAGE, type SaleSettings } from "@/lib/sale";
 import { createServerClient } from "@supabase/ssr";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { expireStaleOrders } from "@/lib/orderExpiry";
 import { notifyUser, NOTICES } from "@/lib/notify";
+import { normalizeLyPhone } from "@/lib/phone";
+import { unreadCounts } from "@/lib/orderChat";
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -35,7 +38,9 @@ export async function GET(req: NextRequest) {
     .order("created_at", { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data);
+  // unread store messages per order (chat badge)
+  const unread = await unreadCounts((data || []).map((o) => String(o.id)), "customer").catch(() => ({} as Record<string, number>));
+  return NextResponse.json((data || []).map((o) => ({ ...o, unread: unread[String(o.id)] || 0 })));
 }
 
 export async function POST(req: NextRequest) {
@@ -45,7 +50,13 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { items, address, note, notes, address_text, payment_method } = body;
+    const { items, address, note, notes, address_text, payment_method, delivery_method, pickup_branch } = body;
+    // contact phone is mandatory for every order
+    const phone = normalizeLyPhone(body.phone);
+    if (!phone) {
+      return NextResponse.json({ error: body.phone ? "رقم الهاتف غير صحيح — مثال: 0912345678" : "يرجى إدخال رقم هاتف للتواصل معك" }, { status: 400 });
+    }
+    const pickup = delivery_method === "pickup";
 
     if (!Array.isArray(items) || !items.length || items.length > 100) {
       return NextResponse.json({ error: "بيانات ناقصة" }, { status: 400 });
@@ -124,11 +135,27 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Pickup from a shop: the branch must be one of the store's branches (settings.branches).
+    let branchName: string | null = null;
+    let pickupText: string | null = null;
+    if (pickup) {
+      const branches = Array.isArray(st?.data?.branches) ? (st!.data!.branches as { name?: string; addrAr?: string }[]) : [];
+      const b = branches.find((x) => x?.name && x.name === pickup_branch) || (branches.length ? null : { name: "المحل" });
+      if (!b) return NextResponse.json({ error: "اختر الفرع اللي تبي تستلم منه" }, { status: 400 });
+      branchName = b.name || "المحل";
+      pickupText = `استلام من المحل — فرع ${branchName}${"addrAr" in b && b.addrAr ? ` (${b.addrAr})` : ""}`;
+    } else if (!String(address_text || address || "").trim()) {
+      return NextResponse.json({ error: "يرجى إدخال عنوان التوصيل" }, { status: 400 });
+    }
+
     const { data, error } = await supabaseAdmin.from("store_orders").insert({
       user_id: user.id,
       products: lines,
       total,
-      address_text: address_text || address || null,
+      delivery_method: pickup ? "pickup" : "delivery",
+      pickup_branch: branchName,
+      phone,
+      address_text: pickup ? pickupText : (address_text || address || null),
       notes: notes || note || null,
       payment_method: payment_method || null,
       payment_status: "pending",
@@ -136,7 +163,11 @@ export async function POST(req: NextRequest) {
     }).select().single();
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    // keep it on the profile too if the customer had none
+    await supabaseAdmin.from("profiles").update({ phone }).eq("id", user.id).or("phone.is.null,phone.eq.");
     await notifyUser(user.id, NOTICES.orderPlaced(String(data.id), total));
+    // housekeeping after the response: cancel orders left untouched for 48 h
+    after(() => expireStaleOrders().catch(() => 0));
     return NextResponse.json(data);
   } catch {
     return NextResponse.json({ error: "خطأ في إنشاء الطلب" }, { status: 500 });

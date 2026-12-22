@@ -48,6 +48,15 @@ export async function pushToUser(userId: string, n: Notice): Promise<{ sent: num
   return { sent, failed: subs.length - sent };
 }
 
+/** Notify every store admin and employee (bell + phone). Used for actions that need staff
+ *  attention: a listing awaiting review, a dispute, an auction needing follow-up, a stuck order. */
+export async function notifyAdmins(n: Notice): Promise<void> {
+  try {
+    const { data } = await db.from("profiles").select("id").in("role", ["admin", "employee"]);
+    await Promise.all((data || []).map((p) => notifyUser(p.id as string, n)));
+  } catch (e) { console.error("[notify] admins failed", (e as Error).message); }
+}
+
 /** Bell + phone. Never throws: a notification must not break the action that caused it. */
 export async function notifyUser(userId: string | null | undefined, n: Notice): Promise<void> {
   if (!userId) return;
@@ -82,12 +91,18 @@ export const NOTICES = {
       shipped: ["🚚 طلبك في الطريق", "طلبك تم شحنه وفي الطريق إليك."],
       delivered: ["✅ تم تسليم طلبك", "استلمت طلبك — شكراً لثقتك في ترند."],
       cancelled: ["طلبك ألغي", "تم إلغاء طلبك. لو عندك سؤال تواصل معنا."],
+      rejected: ["تعذّر قبول طلبك", "نعتذر، ما قدرناش نقبل طلبك. لو عندك سؤال تواصل معنا."],
       paid: ["تم تأكيد الدفع", "استلمنا دفعتك وبنكمّل طلبك."],
     };
     const x = m[status];
     if (!x) return null;
     return { type: "order", title: x[0], body: `${kind === "shein" ? "طلب شي إن" : "طلب"} رقم ${id.slice(0, 8)}: ${x[1]}`, link: "/orders", important: status === "shipped" || status === "delivered" };
   },
+  orderExpired: (id: string): Notice => ({
+    type: "order", title: "طلبك ألغي تلقائياً",
+    body: `طلب رقم ${id.slice(0, 8)}: ما تمّش أي إجراء عليه خلال 48 ساعة فألغي تلقائياً. تقدر تطلب من جديد في أي وقت.`,
+    link: "/orders",
+  }),
   orderPayment: (id: string, status: string): Notice | null => {
     const m: Record<string, [string, string]> = {
       paid: ["💳 تم تأكيد دفعك", "استلمنا قيمة طلبك."],

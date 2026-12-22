@@ -6,15 +6,16 @@ import { notifyUser } from "@/lib/notify";
 export async function GET() {
   const auth = await requireAdmin();
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
-  const [{ data: pending }, { data: disputes }, { data: orders }, { data: s }] = await Promise.all([
+  const [{ data: pending }, { data: disputes }, { data: review }, { data: orders }, { data: s }] = await Promise.all([
     db.from("market_listings").select("*").eq("status", "pending").order("created_at"),
     db.from("market_orders").select("*,market_listings(title,images)").eq("status", "disputed").order("updated_at"),
+    db.from("market_orders").select("*,market_listings(title,images)").eq("status", "handed_over").eq("needs_admin", true).order("updated_at"),
     db.from("market_orders").select("id,price,commission,status,created_at,market_listings(title)").order("created_at", { ascending: false }).limit(50),
     db.from("market_settings").select("*").eq("id", 1).maybeSingle(),
   ]);
   const held = (orders || []).filter((o) => ["held", "handed_over", "disputed"].includes(o.status)).reduce((a, o) => a + Number(o.price), 0);
   const earned = (orders || []).filter((o) => o.status === "completed").reduce((a, o) => a + Number(o.commission), 0);
-  return NextResponse.json({ pending: pending || [], disputes: disputes || [], orders: orders || [], settings: s, totals: { held, earned } });
+  return NextResponse.json({ pending: pending || [], disputes: disputes || [], review: review || [], orders: orders || [], settings: s, totals: { held, earned } });
 }
 
 // { action: approve|reject|settings|resolve_release|resolve_refund, id?, reason?, commission_pct?, protection_days?, min_price? }
@@ -33,8 +34,10 @@ export async function POST(req: NextRequest) {
     }
     if (b.action === "settings") {
       const c = Number(b.commission_pct), d = Number(b.protection_days), m = Number(b.min_price);
+      const dep = Number(b.bid_deposit), ach = Number(b.auction_complete_hours);
       if (!(c >= 0 && c <= 30 && d >= 1 && d <= 14 && m >= 1)) return NextResponse.json({ error: "قيم غير منطقية" }, { status: 400 });
-      await db.from("market_settings").update({ commission_pct: c, protection_days: d, min_price: m }).eq("id", 1);
+      if (!(dep >= 0 && dep <= 100000 && ach >= 1 && ach <= 168)) return NextResponse.json({ error: "قيم عربون/مهلة غير منطقية" }, { status: 400 });
+      await db.from("market_settings").update({ commission_pct: c, protection_days: d, min_price: m, bid_deposit: dep, auction_complete_hours: ach }).eq("id", 1);
       return NextResponse.json({ success: true });
     }
     if (b.action === "resolve_release" || b.action === "resolve_refund") {

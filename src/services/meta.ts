@@ -563,6 +563,156 @@ export async function sendPrivateReply(
   }
 }
 
+/**
+ * Messenger Send API — reply to a person in the page inbox (the assistant bot).
+ * `message` is a raw Send-API message object: { text } or { attachment:{...} }, and
+ * may carry quick_replies. messaging_type RESPONSE is valid inside the 24h window.
+ */
+export async function sendMessengerMessage(
+  pageId: string,
+  psid: string,
+  message: Record<string, unknown>,
+  pageToken: string,
+): Promise<void> {
+  await graph(
+    `${pageId}/messages`,
+    "POST",
+    { recipient: { id: psid }, messaging_type: "RESPONSE", message },
+    pageToken,
+  );
+}
+
+/**
+ * Send a message OUTSIDE the 24-hour standard window under a Messenger message tag.
+ *
+ * HUMAN_AGENT lets a human agent follow up on a customer's inquiry for up to 7
+ * days after their last message — the only policy-compliant way to answer a
+ * handoff the shop didn't reach in time. It requires the Human Agent feature on
+ * the app, and a send past 7 days (or without the feature) is rejected by Graph;
+ * callers try/catch per recipient so one rejection doesn't stop the batch.
+ */
+export async function sendMessengerTag(
+  pageId: string,
+  psid: string,
+  text: string,
+  pageToken: string,
+  tag: "HUMAN_AGENT" = "HUMAN_AGENT",
+): Promise<void> {
+  await graph(
+    `${pageId}/messages`,
+    "POST",
+    { recipient: { id: psid }, messaging_type: "MESSAGE_TAG", tag, message: { text: text.slice(0, 1900) } },
+    pageToken,
+  );
+}
+
+/**
+ * One-time Messenger profile setup: the "Get Started" button, the greeting text,
+ * and the persistent menu. Called with the page's own token (so `me` = the page).
+ */
+export async function setupMessengerProfile(pageToken: string): Promise<void> {
+  await graph(
+    "me/messenger_profile",
+    "POST",
+    {
+      get_started: { payload: "GET_STARTED" },
+      greeting: [{ locale: "default", text: "أهلاً بك في محل ترند 👋 اكتب سؤالك، أو ألصق رابط سلة شي إن لأحسب سعرها فوراً." }],
+      persistent_menu: [{
+        locale: "default",
+        composer_input_disabled: false,
+        call_to_actions: [
+          { type: "postback", title: "🛒 طلب شي إن", payload: "SHEIN" },
+          { type: "web_url", title: "📦 تصفّح المتجر", url: "https://www.trendstore-ly.com/products" },
+          { type: "web_url", title: "🧾 حسابي وطلباتي", url: "https://www.trendstore-ly.com/orders" },
+        ],
+      }],
+    },
+    pageToken,
+  );
+}
+
+/** Send a PRIVATE reply to a comment. Returns the recipient (PSID) so follow-up
+ * messages can continue the thread by id (a comment_id reply is allowed only once). */
+export async function sendCommentReply(
+  pageId: string,
+  commentId: string,
+  message: Record<string, unknown>,
+  pageToken: string,
+): Promise<{ recipient_id?: string } | null> {
+  try {
+    const r = await graph<{ recipient_id?: string; message_id?: string }>(
+      `${pageId}/messages`, "POST",
+      { recipient: { comment_id: commentId }, messaging_type: "RESPONSE", message }, pageToken);
+    return r || null;
+  } catch { return null; }
+}
+
+/** Public profile (name) of a Messenger user, for the support inbox. */
+export async function getMessengerUser(psid: string, pageToken: string): Promise<{ name?: string } | null> {
+  try { return await graph<{ name?: string }>(`${psid}?fields=name`, "GET", undefined, pageToken); }
+  catch { return null; }
+}
+
+/** Subscribe the page to the webhook fields the store needs: comments (feed) AND the inbox. */
+export async function subscribePageMessaging(pageId: string, pageToken: string): Promise<void> {
+  await graph(
+    `${pageId}/subscribed_apps`,
+    "POST",
+    { subscribed_fields: ["feed", "messages", "messaging_postbacks"] },
+    pageToken,
+  );
+}
+
+/** A typing indicator / mark-seen, so the person sees the bot "reacting" at once. */
+export async function sendMessengerAction(
+  pageId: string,
+  psid: string,
+  action: "mark_seen" | "typing_on" | "typing_off",
+  pageToken: string,
+): Promise<void> {
+  try {
+    await graph(`${pageId}/messages`, "POST", { recipient: { id: psid }, sender_action: action }, pageToken);
+  } catch { /* cosmetic */ }
+}
+
+// ── WhatsApp Cloud API ───────────────────────────────────────────────────────
+// A WhatsApp Business number registered on the Cloud API. Token = a system-user token
+// with whatsapp_business_messaging; phoneNumberId = the number's Cloud-API id.
+const WA_TOKEN = cleanEnv(process.env.WHATSAPP_TOKEN) || SYS_TOKEN;
+
+type WaButton = { id: string; title: string };
+
+export async function sendWhatsappText(phoneNumberId: string, to: string, text: string, token = WA_TOKEN): Promise<void> {
+  await graph(`${phoneNumberId}/messages`, "POST", {
+    messaging_product: "whatsapp", to, type: "text",
+    text: { body: text.slice(0, 4096), preview_url: true },
+  }, token);
+}
+
+export async function sendWhatsappButtons(phoneNumberId: string, to: string, body: string, buttons: WaButton[], token = WA_TOKEN): Promise<void> {
+  await graph(`${phoneNumberId}/messages`, "POST", {
+    messaging_product: "whatsapp", to, type: "interactive",
+    interactive: {
+      type: "button",
+      body: { text: body.slice(0, 1024) },
+      action: { buttons: buttons.slice(0, 3).map((b) => ({ type: "reply", reply: { id: b.id, title: b.title.slice(0, 20) } })) },
+    },
+  }, token);
+}
+
+export async function sendWhatsappImage(phoneNumberId: string, to: string, imageUrl: string, caption?: string, token = WA_TOKEN): Promise<void> {
+  await graph(`${phoneNumberId}/messages`, "POST", {
+    messaging_product: "whatsapp", to, type: "image",
+    image: { link: imageUrl, ...(caption ? { caption: caption.slice(0, 1024) } : {}) },
+  }, token);
+}
+
+export async function markWhatsappRead(phoneNumberId: string, messageId: string, token = WA_TOKEN): Promise<void> {
+  try {
+    await graph(`${phoneNumberId}/messages`, "POST", { messaging_product: "whatsapp", status: "read", message_id: messageId }, token);
+  } catch { /* cosmetic */ }
+}
+
 // Subscribes a Page to this app's webhooks (feed field → comments). Must be called
 // once per page with a PAGE access token before comment events are delivered.
 export async function subscribePageToWebhook(pageId: string, pageToken: string): Promise<void> {

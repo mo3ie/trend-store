@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import OldPrice from "@/components/sale/OldPrice";
 import { useSale } from "@/hooks/useSale";
 import { fmtLibyaTime, fmtCountdown } from "@/lib/sale";
+import { cdnImg } from "@/lib/img";
 import { useRouter, useParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import {
@@ -162,9 +163,9 @@ export default function ProductView() {
                   {view === "spin" && product.spin_images?.length ? (
                     <Spin360 frames={product.spin_images} alt={product.name} />
                   ) : view === "model" && product.model_url ? (
-                    <Model3D src={product.model_url} poster={images[0]} alt={product.name} />
+                    <Model3D src={product.model_url} poster={cdnImg(images[0], 800)} alt={product.name} />
                   ) : images.length > 0 ? (
-                    <FloatingProduct key={activeImage} src={images[activeImage]} alt={product.name} />
+                    <FloatingProduct key={activeImage} src={cdnImg(images[activeImage], 800)} alt={product.name} />
                   ) : (
                     <div className="w-full h-full flex flex-col items-center justify-center text-[#8aa0ad] gap-3"><Package size={64} /><span className="text-sm">{t("لا توجد صورة", "No image")}</span></div>
                   )}
@@ -189,7 +190,7 @@ export default function ProductView() {
                   <div className="gp-thumbs">
                     {images.map((src, i) => (
                       <button key={i} onClick={() => setActiveImage(i)} className={activeImage === i ? "on" : ""} aria-label={`${i + 1}`}>
-                        <img src={src} alt="" />
+                        <img src={cdnImg(src, 150)} alt="" loading="lazy" />
                       </button>
                     ))}
                   </div>

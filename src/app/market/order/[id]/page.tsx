@@ -5,7 +5,7 @@ import { ArrowRight, Loader2, Send, ShieldCheck, PackageCheck, CheckCircle2, Ale
 import { ORDER_LABEL } from "@/lib/marketShared";
 
 type Data = {
-  order: { id: string; status: string; price: number; commission: number; seller_payout: number; delivery: string; confirm_deadline: string | null; dispute_reason: string | null; timeline: { at: string; what: string; by: string }[]; created_at: string };
+  order: { id: string; status: string; price: number; commission: number; seller_payout: number; delivery: string; confirm_deadline: string | null; dispute_reason: string | null; timeline: { at: string; what: string; by: string }[]; created_at: string; handover_method?: string | null; handover_location?: string | null; needs_admin?: boolean; deposit_applied?: number };
   listing: { id: string; title: string; images: string[] } | null;
   role: "buyer" | "seller" | "admin"; protection_days: number;
   buyer: { name: string; phone: string | null }; seller: { name: string; phone: string | null };
@@ -20,13 +20,15 @@ export default function MarketOrder({ params }: { params: Promise<{ id: string }
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [hoMethod, setHoMethod] = useState("store");
+  const [hoLoc, setHoLoc] = useState("");
 
   const load = () => fetch(`/api/market/orders/${id}`).then(async (r) => { if (r.status === 401) { window.location.href = `/login?next=/market/order/${id}`; return; } if (r.ok) setD(await r.json()); });
   useEffect(() => { load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const act = async (action: string, text?: string) => {
+  const act = async (action: string, text?: string, extra?: { method?: string; location?: string }) => {
     setBusy(true); setErr("");
-    const r = await fetch(`/api/market/orders/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, text }) });
+    const r = await fetch(`/api/market/orders/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, text, ...extra }) });
     const j = await r.json();
     if (!r.ok) setErr(j.error); else { if (action === "message") setMsg(""); await load(); }
     setBusy(false);
@@ -62,16 +64,28 @@ export default function MarketOrder({ params }: { params: Promise<{ id: string }
               ))}
             </div>
           )}
-          {o.status === "handed_over" && o.confirm_deadline && <p className="text-sm text-amber-300">فترة الفحص تنتهي {new Date(o.confirm_deadline).toLocaleString("ar-LY")} — بعدها يتحوّل المبلغ للبائع تلقائياً.</p>}
+          {o.status === "handed_over" && o.confirm_deadline && <p className="text-sm text-amber-300">فترة الفحص تنتهي {new Date(o.confirm_deadline).toLocaleString("ar-LY")}. لو ما أكّد المشتري قبلها، <b>الإدارة تراجع وتأكّد</b> (ما يتحوّلش تلقائياً).</p>}
+          {o.needs_admin && <p className="text-sm text-amber-300 flex items-center gap-1.5"><AlertTriangle size={15} /> بانتظار تأكيد الإدارة — فريق ترند بيتواصل معكم ويأكّد.</p>}
+          {o.handover_method && <p className="text-xs text-[var(--muted)]">طريقة التسليم: {DLV[o.handover_method] || o.handover_method}{o.handover_location ? ` · ${o.handover_location}` : ""}</p>}
+          {!!o.deposit_applied && <p className="text-xs text-[var(--muted)]">شُمل عربون المزاد {o.deposit_applied} د.ل ضمن السعر.</p>}
           {o.dispute_reason && <p className="text-sm text-red-300">سبب النزاع: {o.dispute_reason}</p>}
 
           {other.phone && d.role !== "admin" && !["cancelled", "refunded"].includes(o.status) && (
             <a href={`tel:${other.phone}`} className="text-sm flex items-center gap-2 text-cyan-300"><Phone size={15} /> {d.role === "buyer" ? "البائع" : "المشتري"}: {other.name} · <span dir="ltr">{other.phone}</span></a>
           )}
 
+          {d.role === "seller" && o.status === "held" && (
+            <div className="rounded-xl bg-black/15 border border-white/10 p-3 space-y-2">
+              <p className="text-sm font-bold">تأكيد التسليم — عبّي طريقة البيع والمكان:</p>
+              <div className="grid grid-cols-3 gap-2">
+                {Object.entries(DLV).map(([k, v]) => <button key={k} type="button" onClick={() => setHoMethod(k)} className={`py-2 rounded-lg border text-xs ${hoMethod === k ? "border-cyan-300/70 bg-cyan-400/10 text-cyan-200" : "border-white/15 text-[var(--muted)]"}`}>{v}</button>)}
+              </div>
+              <input value={hoLoc} onChange={(e) => setHoLoc(e.target.value)} maxLength={160} placeholder="المكان (مثلاً: محل ترند طرابلس / حي الأندلس)" className="w-full px-3 py-2 rounded-lg bg-black/15 border border-white/15 text-sm outline-none" />
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             {d.role === "seller" && o.status === "held" && <>
-              <button disabled={busy} onClick={() => act("handover")} className="gp-btn gp-btn-main"><PackageCheck size={17} /> سلّمت الجهاز</button>
+              <button disabled={busy} onClick={() => act("handover", undefined, { method: hoMethod, location: hoLoc })} className="gp-btn gp-btn-main"><PackageCheck size={17} /> سلّمت الجهاز</button>
               <button disabled={busy} onClick={() => confirm("إلغاء البيع وإرجاع المبلغ للمشتري؟") && act("cancel")} className="gp-btn gp-btn-ghost">إلغاء البيع</button>
             </>}
             {d.role === "buyer" && ["held", "handed_over"].includes(o.status) && <>

@@ -164,6 +164,8 @@ export default function StudioPage() {
   const [planErr, setPlanErr] = useState("");
   const [selectedIdeas, setSelectedIdeas] = useState<Set<string>>(new Set());
   const [guidance, setGuidance] = useState("");
+  // Variety: don't repeat products posted within the last N days (0 = off).
+  const [excludeRecentDays, setExcludeRecentDays] = useState(0);
   // Per-plan language override. Empty = fall back to the saved brand language,
   // and empty there too = Libyan Arabic, which is what every existing plan used.
   const [planLang, setPlanLang] = useState("");
@@ -447,7 +449,7 @@ export default function StudioPage() {
   async function generatePlan() {
     setPlanErr(""); setGenerating(true);
     try {
-      const r = await fetch("/api/studio/plan/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pageId: selectedPage, postsPerDay, durationDays, types: Array.from(selectedIdeas), guidance, language: planLang }) });
+      const r = await fetch("/api/studio/plan/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pageId: selectedPage, postsPerDay, durationDays, types: Array.from(selectedIdeas), guidance, language: planLang, excludeRecentDays }) });
       const d = await r.json();
       if (!r.ok) { setPlanErr(d.error || t("تعذّر التوليد", "Generation failed")); }
       else { setPlan(d.plan); setPlanPosts(d.posts || []); }
@@ -1119,6 +1121,21 @@ export default function StudioPage() {
                       const on = selectedIdeas.has(ar);
                       return (
                         <button key={ar} type="button" onClick={() => setSelectedIdeas((s) => { const n = new Set(s); n.has(ar) ? n.delete(ar) : n.add(ar); return n; })}
+                          style={{ padding: "7px 12px", borderRadius: 100, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit",
+                            border: on ? `2px solid ${PINK}` : `1px solid ${c.border}`, background: on ? PINK_BG : c.inputBg, color: on ? PINK : c.muted }}>
+                          {t(ar, en)}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Variety: don't repeat products already posted recently */}
+                  <label style={{ fontSize: 12.5, color: c.muted, display: "block", marginBottom: 8, fontWeight: 600 }}>{t("تنويع: لا تكرّر منتجات نُشرت مؤخراً", "Variety: skip products posted recently")}</label>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginBottom: 14 }}>
+                    {([[0, "بدون", "Off"], [1, "أمس", "Yesterday"], [2, "أول أمس", "Last 2 days"], [7, "هذا الأسبوع", "This week"]] as [number, string, string][]).map(([d, ar, en]) => {
+                      const on = excludeRecentDays === d;
+                      return (
+                        <button key={d} type="button" onClick={() => setExcludeRecentDays(d)}
                           style={{ padding: "7px 12px", borderRadius: 100, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit",
                             border: on ? `2px solid ${PINK}` : `1px solid ${c.border}`, background: on ? PINK_BG : c.inputBg, color: on ? PINK : c.muted }}>
                           {t(ar, en)}
