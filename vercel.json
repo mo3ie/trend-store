@@ -43,6 +43,10 @@
     {
       "path": "/api/admin/bot/handoff-reminder",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/admin/services/check",
+      "schedule": "0 8 * * *"
     }
   ]
 }
