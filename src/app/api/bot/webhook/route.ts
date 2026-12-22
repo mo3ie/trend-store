@@ -3,6 +3,7 @@ import { verifyWebhookSignature, replyToComment } from "@/services/meta";
 import { processComment, type CommentEvent } from "@/services/botEngine";
 import { handleMessengerEvent, hasSheinLink, firstSheinLink, sheinCommentReply, getLivePageToken } from "@/services/messengerBot";
 import { handleWhatsappEvent } from "@/services/whatsappBot";
+import { handleOnRoad, isOnRoadNumber, type OnRoadValue } from "@/services/onRoadBot";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const maxDuration = 60;
@@ -55,6 +56,15 @@ export async function POST(req: NextRequest) {
         button?: { text?: string; payload?: string };
       }>;
     };
+    // The services number (0930574544) has its own menu bot and never reaches the
+    // store bot below.
+    const onRoad = (body.entry || [])
+      .flatMap((e) => e.changes || [])
+      .filter((c) => c.field === "messages")
+      .map((c) => c.value as unknown as OnRoadValue)
+      .filter((v) => Array.isArray(v?.messages) && isOnRoadNumber(v));
+    if (onRoad.length) after(async () => { for (const v of onRoad) await handleOnRoad(v); });
+
     // This app ALSO hosts another WhatsApp number (Trendy bookings). The webhook is
     // app-wide, so the store bot answers ONLY the number(s) explicitly listed in
     // WHATSAPP_BOT_PHONE_IDS (comma-separated phone_number_id). Fail-safe: when the env
@@ -68,6 +78,7 @@ export async function POST(req: NextRequest) {
         const v = change.value as unknown as WaValue;
         const phoneNumberId = v?.metadata?.phone_number_id;
         if (!phoneNumberId || !Array.isArray(v?.messages)) continue;
+        if (isOnRoadNumber(v as OnRoadValue)) continue; // answered above
         if (WA_ALLOW.length && !WA_ALLOW.includes(String(phoneNumberId))) continue; // not the store bot's number → ignore
         const name = v.contacts?.[0]?.profile?.name || null;
         for (const msg of v.messages) {
