@@ -1,0 +1,81 @@
+import { NextRequest, NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { getAuthUser, isAdmin } from "@/lib/authUser";
+import { notifyUser } from "@/lib/notify";
+
+export const runtime = "nodejs";
+
+const FIELDS = ["status", "paid_amount", "payment_method", "start_date", "end_date", "duration_days",
+  "credentials", "admin_notes", "customer_name", "contact", "contact_type", "product_name", "price"] as const;
+
+async function requireAdmin(): Promise<boolean> {
+  const user = await getAuthUser().catch(() => null);
+  return !!(user && (await isAdmin(user.id)));
+}
+function clean(body: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of FIELDS) if (k in body) out[k] = body[k] === "" ? null : body[k];
+  return out;
+}
+const addDays = (iso: string, n: number) => {
+  const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+export async function GET(req: NextRequest) {
+  if (!(await requireAdmin())) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  const status = new URL(req.url).searchParams.get("status");
+  let q = supabaseAdmin.from("sub_orders").select("*").order("created_at", { ascending: false });
+  if (status) q = q.eq("status", status);
+  const { data, error } = await q;
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ items: data || [] });
+}
+
+export async function PATCH(req: NextRequest) {
+  if (!(await requireAdmin())) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  const body = await req.json().catch(() => ({}));
+  const id = String(body.id || "");
+  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+
+  const { data: cur } = await supabaseAdmin.from("sub_orders").select("*").eq("id", id).single();
+  if (!cur) return NextResponse.json({ error: "not found" }, { status: 404 });
+
+  const row = clean(body);
+  row.updated_at = new Date().toISOString();
+
+  const newStatus = (row.status as string) || cur.status;
+  const activating = (newStatus === "delivered" || newStatus === "active");
+  // When delivering/activating, auto-fill the period if the admin didn't set it.
+  if (activating) {
+    if (!row.delivered_at && !cur.delivered_at) row.delivered_at = new Date().toISOString();
+    const start = (row.start_date as string) || cur.start_date || todayIso();
+    if (!row.start_date && !cur.start_date) row.start_date = start;
+    const dur = Number((row.duration_days as number) ?? cur.duration_days ?? 30);
+    if (!row.end_date && !cur.end_date) row.end_date = addDays(start, dur || 30);
+    if (newStatus === "delivered") row.status = "active"; // delivered → active period begins
+    row.last_notified_on = null; // fresh period, let reminders fire again
+  }
+
+  const { data, error } = await supabaseAdmin.from("sub_orders").update(row).eq("id", id).select().single();
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // Tell the customer (if a registered user) when their subscription goes live.
+  if (activating && cur.customer_user_id) {
+    notifyUser(cur.customer_user_id, {
+      type: "info", important: true, title: `✅ تم تفعيل اشتراك ${data.product_name}`,
+      body: `اشتراكك فعّال${data.end_date ? ` حتى ${data.end_date}` : ""}. استمتع! لأي مساعدة تواصل معنا.`,
+    }).catch(() => {});
+  }
+  return NextResponse.json({ item: data });
+}
+
+export async function DELETE(req: NextRequest) {
+  if (!(await requireAdmin())) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  const id = new URL(req.url).searchParams.get("id") || "";
+  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+  const { error } = await supabaseAdmin.from("sub_orders").delete().eq("id", id);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}
