@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
-import { Loader2, Check, X, ShieldCheck, Clock, Monitor, Sparkles, ArrowRight, MessageCircle, Mail } from "lucide-react";
+import { Loader2, Check, X, ShieldCheck, Clock, Monitor, Sparkles, ArrowRight, MessageCircle, Mail, Wallet } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
+import WalletModal from "@/components/WalletModal";
 
 type Product = {
   id: string; name: string; tagline: string | null; price: number | null; currency: string | null;
@@ -10,32 +12,42 @@ type Product = {
 };
 
 export default function SubsStore() {
+  const { user } = useAuth();
   const [items, setItems] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [pick, setPick] = useState<Product | null>(null);
-  const [form, setForm] = useState({ name: "", contact: "", contact_type: "whatsapp", pay_pref: "" });
+  const [form, setForm] = useState({ name: "", contact: "", contact_type: "whatsapp" });
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [err, setErr] = useState("");
+  const [balance, setBalance] = useState<number | null>(null);
+  const [topup, setTopup] = useState<number | null>(null); // amount to top up, opens WalletModal
 
   useEffect(() => {
     fetch("/api/subs/catalog").then((r) => r.json()).then((d) => setItems(Array.isArray(d.items) ? d.items : [])).finally(() => setLoading(false));
   }, []);
 
-  const open = (p: Product) => { setPick(p); setForm({ name: "", contact: "", contact_type: "whatsapp", pay_pref: "" }); setDone(false); setErr(""); };
+  const loadBalance = () => { if (user) fetch("/api/wallet").then((r) => r.json()).then((d) => setBalance(Number(d.balance) || 0)).catch(() => {}); };
+  useEffect(() => { loadBalance(); }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const open = (p: Product) => { setPick(p); setForm({ name: "", contact: "", contact_type: "whatsapp" }); setDone(false); setErr(""); };
   const close = () => { setPick(null); setDone(false); };
 
-  const submit = async () => {
+  const pay = async () => {
     if (!pick) return;
+    if (!user) { window.location.href = `/login?next=/subs`; return; }
     if (!form.name.trim() || !form.contact.trim()) { setErr("اكتب اسمك ورقم الواتساب أو البريد"); return; }
     setBusy(true); setErr("");
-    const r = await fetch("/api/subs/order", {
+    const r = await fetch("/api/subs/pay", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ product_id: pick.id, ...form }),
     });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
-    if (r.ok) setDone(true); else setErr(d.error || "تعذّر إرسال الطلب");
+    if (r.ok) { setDone(true); if (d.balance != null) setBalance(Number(d.balance)); return; }
+    if (r.status === 401) { window.location.href = `/login?next=/subs`; return; }
+    if (r.status === 402) { if (d.balance != null) setBalance(Number(d.balance)); setTopup(Math.max(Number(d.short) || (pick.price || 0), 10)); return; }
+    setErr(d.error || "تعذّر الدفع");
   };
 
   return (
@@ -101,8 +113,8 @@ export default function SubsStore() {
             {done ? (
               <div className="ds-ok">
                 <span className="ds-okic"><Check size={30} /></span>
-                <h3>وصلنا طلبك ✅</h3>
-                <p>بنجهّز حساب <b>{pick.name}</b> ونبعثه لك خلال {pick.delivery_hours || 24} ساعة على {form.contact_type === "email" ? "بريدك" : "واتسابك"}.</p>
+                <h3>تم الدفع ✅</h3>
+                <p>استلمنا دفعتك وبنجهّز حساب <b>{pick.name}</b> ونبعثه لك خلال {pick.delivery_hours || 24} ساعة على {form.contact_type === "email" ? "بريدك" : "واتسابك"}.</p>
                 <button className="ds-go" onClick={close}>تمام</button>
               </div>
             ) : (
@@ -118,26 +130,38 @@ export default function SubsStore() {
                 </div>
                 <label className="ds-f"><span>{form.contact_type === "email" ? "البريد الإلكتروني" : "رقم الواتساب"}</span>
                   <input value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} placeholder={form.contact_type === "email" ? "name@mail.com" : "09xxxxxxxx"} dir={form.contact_type === "email" ? "ltr" : "rtl"} /></label>
-                <label className="ds-f"><span>طريقة الدفع المفضّلة (اختياري)</span>
-                  <select value={form.pay_pref} onChange={(e) => setForm({ ...form, pay_pref: e.target.value })}>
-                    <option value="">— اختر —</option>
-                    <option value="wallet">محفظة ترند</option>
-                    <option value="transfer">تحويل بنكي / مصرفي</option>
-                    <option value="mobicash">موبي كاش</option>
-                    <option value="edfali">ادفع لي</option>
-                    <option value="other">أخرى / أتواصل معكم</option>
-                  </select>
-                </label>
+                {user ? (
+                  <div className="ds-bal">
+                    <span><Wallet size={15} /> رصيد محفظتك</span>
+                    <b>{balance == null ? "…" : `${balance} د.ل`}</b>
+                  </div>
+                ) : (
+                  <p className="ds-note" style={{ textAlign: "start", margin: "0 0 10px" }}>الدفع من محفظة ترند — تُشحن بكل الطرق (يُسر · مصرفي · موبي كاش · ادفع لي). سجّل دخولك لإتمام الدفع.</p>
+                )}
                 {err && <p className="ds-err">{err}</p>}
-                <button className="ds-go" disabled={busy} onClick={submit}>{busy ? <Loader2 size={16} className="spin" /> : <>إرسال الطلب {pick.price != null ? `• ${pick.price} د.ل` : ""}</>}</button>
-                <p className="ds-note">نرسل لك الحساب خلال {pick.delivery_hours || 24} ساعة بعد تأكيد الدفع.</p>
+                <button className="ds-go" disabled={busy} onClick={pay}>
+                  {busy ? <Loader2 size={16} className="spin" /> : !user ? <><Wallet size={16} /> سجّل الدخول وادفع</> : <><Wallet size={16} /> ادفع الآن {pick.price != null ? `• ${pick.price} د.ل` : ""}</>}
+                </button>
+                <p className="ds-note">دفع فوري بالكامل من محفظتك — نرسل لك الحساب خلال {pick.delivery_hours || 24} ساعة.</p>
               </>
             )}
           </div>
         </div>
       )}
 
+      {topup != null && (
+        <WalletModal
+          payAmount={topup}
+          payLabel="شحن المحفظة لإتمام الاشتراك"
+          onPaid={() => { setTopup(null); loadBalance(); setTimeout(() => { pay(); }, 400); }}
+          onClose={() => { setTopup(null); loadBalance(); }}
+        />
+      )}
+
       <style>{`
+.ds-bal{display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(124,58,237,.12);border:1px solid rgba(168,140,255,.25);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:13.5px}
+.ds-bal span{display:inline-flex;align-items:center;gap:6px;color:rgba(255,255,255,.75);font-weight:700}
+.ds-bal b{font-size:15px;color:#d9ccff}
 .ds{min-height:100vh;background:radial-gradient(120% 90% at 50% -10%,#1a1140 0%,#0b0f1a 55%,#070a12 100%);color:#fff;font-family:inherit;padding-bottom:40px}
 .ds-top{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;position:sticky;top:0;z-index:5;backdrop-filter:blur(10px);background:rgba(10,12,22,.5);border-bottom:1px solid rgba(255,255,255,.07)}
 .ds-back{display:inline-flex;align-items:center;gap:6px;color:#cbb8ff;text-decoration:none;font-weight:700;font-size:14px}
