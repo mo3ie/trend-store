@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Save, Trash2, Plus, BellRing, PackageCheck, Users, Globe, ImagePlus, Square, RefreshCw } from "lucide-react";
+import { Loader2, Save, Trash2, Plus, BellRing, PackageCheck, Users, Globe, ImagePlus, Square, RefreshCw, Search, Download, Printer, Copy, Receipt } from "lucide-react";
 
 type Order = {
   id: string; product_name: string | null; price: number | null; customer_name: string; contact: string;
@@ -43,6 +43,7 @@ export default function AdminSubs() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [filter, setFilter] = useState("");
+  const [q, setQ] = useState("");
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const EXT0 = { customer_name: "", product_name: "", contact: "", contact_type: "whatsapp", start_date: "", duration_days: 30, paid_amount: "", payment_method: "", account_email: "", account_password: "", profile_name: "", profile_pin: "", admin_notes: "" };
@@ -104,6 +105,38 @@ export default function AdminSubs() {
     if (r.ok && d.url) { editP(p.id, { logo_url: d.url }); flash("رُفعت الصورة — اضغط حفظ لتثبيتها"); } else flash("فشل رفع الصورة");
   };
 
+  // ── Tools: search, CSV export, print list, print receipt, copy ─────────────
+  const matchQ = (o: Order) => {
+    const s = q.trim().toLowerCase(); if (!s) return true;
+    return [o.customer_name, o.contact, o.product_name, o.account_email].some((v) => (v || "").toLowerCase().includes(s));
+  };
+  const esc = (v: unknown) => String(v ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c] as string));
+  const exportCsv = (list: Order[], name: string) => {
+    const head = ["الزبون", "التواصل", "الاشتراك", "الحالة", "البداية", "النهاية", "المدة", "المدفوع", "طريقة الدفع", "بريد الحساب", "كلمة السر", "البروفايل", "PIN", "ملاحظات"];
+    const rows = list.map((o) => [o.customer_name, o.contact, o.product_name, STATUS[o.status]?.t || o.status, o.start_date, o.end_date, o.duration_days, o.paid_amount, o.payment_method, o.account_email, o.account_password, o.profile_name, o.profile_pin, o.admin_notes]);
+    const csv = [head, ...rows].map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" }));
+    a.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(a.href);
+  };
+  const printList = (list: Order[], title: string) => {
+    const rows = list.map((o) => `<tr><td>${esc(o.customer_name)}</td><td>${esc(o.contact)}</td><td>${esc(o.product_name)}</td><td>${esc(STATUS[o.status]?.t || o.status)}</td><td>${esc(o.start_date || "")}</td><td>${esc(o.end_date || "")}</td><td>${esc(o.paid_amount ?? "")}</td></tr>`).join("");
+    const html = `<!doctype html><html dir=rtl lang=ar><head><meta charset=utf8><title>${esc(title)}</title><style>body{font-family:Tahoma,Arial;padding:22px;color:#111}h1{font-size:18px;margin:0}small{color:#666}table{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px}th,td{border:1px solid #ccc;padding:6px 8px;text-align:right}th{background:#f3f3f3}</style></head><body><h1>${esc(title)} — محل ترند</h1><small>${esc(new Date().toLocaleString("ar-LY"))} · العدد: ${list.length}</small><table><thead><tr><th>الزبون</th><th>التواصل</th><th>الاشتراك</th><th>الحالة</th><th>البداية</th><th>النهاية</th><th>المدفوع</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
+    const w = window.open("", "_blank"); if (!w) { flash("فعّل النوافذ المنبثقة للطباعة"); return; }
+    w.document.write(html); w.document.close(); w.focus(); setTimeout(() => w.print(), 350);
+  };
+  const printReceipt = (o: Order) => {
+    const line = (k: string, v: unknown) => (v ? `<div class=r><span>${esc(k)}</span><b>${esc(v)}</b></div>` : "");
+    const html = `<!doctype html><html dir=rtl lang=ar><head><meta charset=utf8><title>وصل اشتراك</title><style>body{font-family:Tahoma,Arial;color:#111;display:flex;justify-content:center;padding:20px}.c{width:340px;border:1px dashed #999;border-radius:14px;padding:20px}.h{text-align:center;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:12px}.h b{font-size:20px}.h div{font-size:12px;color:#666}.r{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;padding:5px 0;border-bottom:1px dotted #ddd}.r span{color:#666}.r b{text-align:left}.acc{margin-top:10px;background:#faf7ff;border:1px solid #e7ddff;border-radius:10px;padding:10px}.f{text-align:center;margin-top:14px;font-size:11px;color:#888}</style></head><body><div class=c><div class=h><b>محل ترند</b><div>وصل اشتراك رقمي</div></div>${line("الزبون", o.customer_name)}${line("التواصل", o.contact)}${line("الاشتراك", o.product_name)}${line("الحالة", STATUS[o.status]?.t || o.status)}${line("يبدأ", o.start_date)}${line("ينتهي", o.end_date)}${line("المدة (يوم)", o.duration_days)}${line("المدفوع", o.paid_amount != null ? o.paid_amount + " د.ل" : "")}${(o.account_email || o.account_password || o.profile_name || o.profile_pin) ? `<div class=acc>${line("بريد الحساب", o.account_email)}${line("كلمة السر", o.account_password)}${line("البروفايل", o.profile_name)}${line("الرمز PIN", o.profile_pin)}</div>` : ""}<div class=f>${esc(new Date().toLocaleString("ar-LY"))} · شكراً لتسوّقك معنا 💙</div></div></body></html>`;
+    const w = window.open("", "_blank"); if (!w) { flash("فعّل النوافذ المنبثقة للطباعة"); return; }
+    w.document.write(html); w.document.close(); w.focus(); setTimeout(() => w.print(), 350);
+  };
+  const copyDetails = async (o: Order) => {
+    const L = (k: string, v: unknown) => (v ? `${k}: ${v}\n` : "");
+    const msg = `اشتراك ${o.product_name} — محل ترند\n${L("الاسم", o.customer_name)}${L("بريد الحساب", o.account_email)}${L("كلمة السر", o.account_password)}${L("البروفايل", o.profile_name)}${L("الرمز", o.profile_pin)}${L("يبدأ", o.start_date)}${L("ينتهي", o.end_date)}`.trim();
+    try { await navigator.clipboard.writeText(msg); flash("نُسخت البيانات 📋"); } catch { flash("تعذّر النسخ"); }
+  };
+
   const inp = "bg-black/20 border border-purple-500/20 rounded-lg px-2 py-1.5 outline-none focus:border-purple-500/50 text-sm w-full min-w-0";
   const lbl = "flex flex-col gap-1 text-xs text-[var(--muted-2)]";
 
@@ -127,6 +160,8 @@ export default function AdminSubs() {
   const ActionRow = (o: Order) => (
     <div className="flex flex-wrap justify-end gap-2 mt-3">
       {o.renewed_at && <span className="text-[11px] text-emerald-300 self-center me-auto">🔄 جُدِّد {new Date(o.renewed_at).toLocaleDateString("ar-LY")}</span>}
+      <button onClick={() => copyDetails(o)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-white/5 text-[var(--muted)] border border-white/10 hover:bg-white/10"><Copy size={14} /> نسخ</button>
+      <button onClick={() => printReceipt(o)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-white/5 text-[var(--muted)] border border-white/10 hover:bg-white/10"><Receipt size={14} /> وصل</button>
       {o.status === "pending" && <button onClick={() => deliverO(o)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-blue-600/20 text-blue-300 border border-blue-500/30 hover:bg-blue-600/30"><PackageCheck size={14} /> تسليم</button>}
       {o.status !== "stopped" && o.status !== "cancelled" && <button onClick={() => stopO(o)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-red-500/15 text-red-300 border border-red-500/30 hover:bg-red-500/25"><Square size={14} /> إيقاف</button>}
       <button onClick={() => renewO(o)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/30"><RefreshCw size={14} /> تجديد</button>
@@ -134,9 +169,28 @@ export default function AdminSubs() {
     </div>
   );
 
-  const storeOrders = orders.filter((o) => o.source !== "external");
-  const externalOrders = orders.filter((o) => o.source === "external");
+  const allStore = orders.filter((o) => o.source !== "external");
+  const allExternal = orders.filter((o) => o.source === "external");
+  const stat = {
+    active: orders.filter((o) => o.status === "active").length,
+    expiring: orders.filter((o) => o.status === "expiring").length,
+    expired: orders.filter((o) => o.status === "expired").length,
+    revenue: orders.reduce((s, o) => s + (Number(o.paid_amount) || 0), 0),
+  };
+  const storeOrders = allStore.filter(matchQ);
+  const externalOrders = allExternal.filter(matchQ);
   const shown = filter ? storeOrders.filter((o) => o.status === filter) : storeOrders;
+
+  const SearchBar = (list: Order[], title: string) => (
+    <div className="flex flex-wrap items-center gap-2 mb-3">
+      <div className="relative flex-1 min-w-[180px]">
+        <Search size={15} className="absolute top-1/2 -translate-y-1/2 start-2.5 text-[var(--muted-2)]" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="بحث بالاسم / الرقم / الاشتراك…" className={`${inp} ps-8`} />
+      </div>
+      <button onClick={() => exportCsv(list, title)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-emerald-600/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/25"><Download size={15} /> Excel</button>
+      <button onClick={() => printList(list, title)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-white/5 text-[var(--muted)] border border-white/10 hover:bg-white/10"><Printer size={15} /> طباعة</button>
+    </div>
+  );
 
   return (
     <div className="p-4 md:p-8 max-w-5xl mx-auto">
@@ -150,14 +204,31 @@ export default function AdminSubs() {
 
       {msg && <div className="mb-3 text-sm font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-2">{msg}</div>}
 
+      {!loading && tab !== "catalog" && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4">
+          {[
+            { t: "فعّال", v: stat.active, c: "text-emerald-300" },
+            { t: "قارب الانتهاء", v: stat.expiring, c: "text-orange-300" },
+            { t: "منتهٍ", v: stat.expired, c: "text-red-300" },
+            { t: "إجمالي المدفوع", v: `${stat.revenue} د.ل`, c: "text-purple-300" },
+          ].map((k) => (
+            <div key={k.t} className="rounded-xl border border-purple-500/20 bg-white/[0.03] px-3 py-2.5">
+              <div className="text-[11px] text-[var(--muted-2)]">{k.t}</div>
+              <div className={`text-lg font-black ${k.c}`}>{k.v}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="flex gap-2 mb-4">
-        <button onClick={() => setTab("orders")} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === "orders" ? "bg-purple-600 text-white" : "bg-white/5 text-[var(--muted)]"}`}>الطلبات ({storeOrders.length})</button>
-        <button onClick={() => setTab("external")} className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-1.5 ${tab === "external" ? "bg-purple-600 text-white" : "bg-white/5 text-[var(--muted)]"}`}><Globe size={14} /> خارجية ({externalOrders.length})</button>
+        <button onClick={() => setTab("orders")} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === "orders" ? "bg-purple-600 text-white" : "bg-white/5 text-[var(--muted)]"}`}>الطلبات ({allStore.length})</button>
+        <button onClick={() => setTab("external")} className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-1.5 ${tab === "external" ? "bg-purple-600 text-white" : "bg-white/5 text-[var(--muted)]"}`}><Globe size={14} /> خارجية ({allExternal.length})</button>
         <button onClick={() => setTab("catalog")} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === "catalog" ? "bg-purple-600 text-white" : "bg-white/5 text-[var(--muted)]"}`}>الكتالوج ({products.length})</button>
       </div>
 
       {loading ? <div className="flex justify-center py-16"><Loader2 className="animate-spin text-purple-400" /></div> : tab === "orders" ? (
         <>
+          {SearchBar(shown, "طلبات الاشتراكات")}
           <div className="flex gap-1.5 flex-wrap mb-3 text-xs">
             <button onClick={() => setFilter("")} className={`px-2.5 py-1 rounded-full ${!filter ? "bg-purple-600 text-white" : "bg-white/5 text-[var(--muted)]"}`}>الكل</button>
             {Object.entries(STATUS).map(([k, v]) => <button key={k} onClick={() => setFilter(k)} className={`px-2.5 py-1 rounded-full ${filter === k ? "bg-purple-600 text-white" : "bg-white/5 text-[var(--muted)]"}`}>{v.t}</button>)}
@@ -272,6 +343,7 @@ export default function AdminSubs() {
             <label className={`${lbl} mt-2.5`}>ملاحظات<input value={ext.admin_notes} onChange={(e) => setExt({ ...ext, admin_notes: e.target.value })} className={inp} /></label>
             <div className="flex justify-end mt-3"><button onClick={addExternal} disabled={adding} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-60">{adding ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} إضافة ومتابعة</button></div>
           </div>
+          {SearchBar(externalOrders, "الاشتراكات الخارجية")}
           <div className="space-y-3">
             {externalOrders.map((o) => {
               const left = daysLeft(o.end_date);
