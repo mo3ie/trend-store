@@ -18,7 +18,7 @@ const LYD_TO_USD = parseFloat(cleanEnv(process.env.META_LYD_TO_USD_RATE) || "5")
 
 // ── Graph API helper ─────────────────────────────────────────────────────────
 
-async function graph<T = Record<string, unknown>>(
+export async function graph<T = Record<string, unknown>>(
   path: string,
   method: "GET" | "POST" | "DELETE" = "GET",
   body?: Record<string, unknown>,
