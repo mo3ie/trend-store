@@ -6,7 +6,8 @@ import { notifyUser } from "@/lib/notify";
 export const runtime = "nodejs";
 
 const FIELDS = ["status", "paid_amount", "payment_method", "start_date", "end_date", "duration_days",
-  "credentials", "admin_notes", "customer_name", "contact", "contact_type", "product_name", "price"] as const;
+  "credentials", "admin_notes", "customer_name", "contact", "contact_type", "product_name", "price",
+  "account_email", "account_password", "profile_name", "profile_pin", "wants_renew"] as const;
 
 async function requireAdmin(): Promise<boolean> {
   const user = await getAuthUser().catch(() => null);
@@ -70,6 +71,20 @@ export async function PATCH(req: NextRequest) {
 
   const { data: cur } = await supabaseAdmin.from("sub_orders").select("*").eq("id", id).single();
   if (!cur) return NextResponse.json({ error: "not found" }, { status: 404 });
+
+  // Renew action: restart the period from today for the (new) duration, mark renewed.
+  if (body.action === "renew") {
+    const start = todayIso();
+    const dur = Number(body.duration_days ?? cur.duration_days ?? 30) || 30;
+    const { data, error } = await supabaseAdmin.from("sub_orders").update({
+      start_date: start, end_date: addDays(start, dur), duration_days: dur,
+      status: "active", renewed_at: new Date().toISOString(), wants_renew: false,
+      last_notified_on: null, updated_at: new Date().toISOString(),
+    }).eq("id", id).select().single();
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (cur.customer_user_id) notifyUser(cur.customer_user_id, { type: "info", important: true, title: `🔄 تم تجديد اشتراك ${data.product_name}`, body: `اشتراكك مُجدَّد حتى ${data.end_date}. شكراً لك 💙` }).catch(() => {});
+    return NextResponse.json({ item: data });
+  }
 
   const row = clean(body);
   row.updated_at = new Date().toISOString();

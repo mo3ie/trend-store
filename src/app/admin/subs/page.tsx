@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Save, Trash2, Plus, BellRing, PackageCheck, Users, Globe, ImagePlus } from "lucide-react";
+import { Loader2, Save, Trash2, Plus, BellRing, PackageCheck, Users, Globe, ImagePlus, Square, RefreshCw } from "lucide-react";
 
 type Order = {
   id: string; product_name: string | null; price: number | null; customer_name: string; contact: string;
   contact_type: string | null; pay_pref: string | null; status: string; paid_amount: number | null;
   payment_method: string | null; start_date: string | null; end_date: string | null; duration_days: number | null;
   credentials: string | null; admin_notes: string | null; created_at: string; customer_user_id: string | null;
-  source: string | null;
+  source: string | null; account_email: string | null; account_password: string | null;
+  profile_name: string | null; profile_pin: string | null; wants_renew: boolean | null; renewed_at: string | null;
 };
 type Plan = { label: string; days: number; price: number };
 type Product = {
@@ -64,6 +65,9 @@ export default function AdminSubs() {
     if (r.ok) { flash("تم الحفظ ✅"); load(); } else flash("فشل الحفظ");
   };
   const delO = async (id: string) => { if (!confirm("حذف هذا الطلب؟")) return; await fetch(`/api/admin/subs/orders?id=${id}`, { method: "DELETE" }); load(); };
+  const renewO = async (o: Order) => { if (!confirm("تجديد الاشتراك من اليوم؟")) return; setSavingId(o.id); const r = await fetch("/api/admin/subs/orders", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: o.id, action: "renew", duration_days: o.duration_days }) }); setSavingId(null); if (r.ok) { flash("تم التجديد 🔄"); load(); } else flash("فشل التجديد"); };
+  const stopO = async (o: Order) => { if (!confirm("إيقاف هذا الاشتراك؟")) return; setSavingId(o.id); const r = await fetch("/api/admin/subs/orders", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: o.id, status: "stopped" }) }); setSavingId(null); if (r.ok) { flash("تم الإيقاف ⏹"); load(); } else flash("فشل الإيقاف"); };
+  const deliverO = async (o: Order) => { setSavingId(o.id); const r = await fetch("/api/admin/subs/orders", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...o, status: "delivered" }) }); setSavingId(null); if (r.ok) { flash("تم التسليم والتفعيل ✅"); load(); } else flash("فشل التسليم"); };
 
   const editP = (id: string, patch: Partial<Product>) => setProducts((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   const saveP = async (p: Product) => {
@@ -97,6 +101,34 @@ export default function AdminSubs() {
 
   const inp = "bg-black/20 border border-purple-500/20 rounded-lg px-2 py-1.5 outline-none focus:border-purple-500/50 text-sm w-full min-w-0";
   const lbl = "flex flex-col gap-1 text-xs text-[var(--muted-2)]";
+
+  // Detailed account data (email/password/profile/PIN) + "wants renewal" — shared by both tabs.
+  const AccountDetails = (o: Order) => (
+    <div className="mt-2.5 rounded-xl border border-purple-500/15 bg-black/10 p-2.5">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-xs font-bold text-[var(--muted)]">بيانات الحساب (سرّي)</span>
+        <label className="flex items-center gap-1.5 text-[11px] text-amber-300"><input type="checkbox" checked={!!o.wants_renew} onChange={(e) => editO(o.id, { wants_renew: e.target.checked })} /> يريد التجديد</label>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <label className={lbl}>بريد الحساب<input value={o.account_email || ""} onChange={(e) => editO(o.id, { account_email: e.target.value })} className={inp} dir="ltr" placeholder="account@mail.com" /></label>
+        <label className={lbl}>كلمة سر البريد<input value={o.account_password || ""} onChange={(e) => editO(o.id, { account_password: e.target.value })} className={inp} dir="ltr" /></label>
+        <label className={lbl}>البروفايل / الشاشة<input value={o.profile_name || ""} onChange={(e) => editO(o.id, { profile_name: e.target.value })} className={inp} placeholder="اسم البروفايل" /></label>
+        <label className={lbl}>رمز البروفايل (PIN)<input value={o.profile_pin || ""} onChange={(e) => editO(o.id, { profile_pin: e.target.value })} className={inp} dir="ltr" /></label>
+      </div>
+      <label className={`${lbl} mt-2.5`}>ملاحظة تسليم إضافية<input value={o.credentials || ""} onChange={(e) => editO(o.id, { credentials: e.target.value })} className={inp} /></label>
+    </div>
+  );
+  // Renew / Stop / Save buttons — shared by both tabs.
+  const ActionRow = (o: Order) => (
+    <div className="flex flex-wrap justify-end gap-2 mt-3">
+      {o.renewed_at && <span className="text-[11px] text-emerald-300 self-center me-auto">🔄 جُدِّد {new Date(o.renewed_at).toLocaleDateString("ar-LY")}</span>}
+      {o.status === "pending" && <button onClick={() => deliverO(o)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-blue-600/20 text-blue-300 border border-blue-500/30 hover:bg-blue-600/30"><PackageCheck size={14} /> تسليم</button>}
+      {o.status !== "stopped" && o.status !== "cancelled" && <button onClick={() => stopO(o)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-red-500/15 text-red-300 border border-red-500/30 hover:bg-red-500/25"><Square size={14} /> إيقاف</button>}
+      <button onClick={() => renewO(o)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/30"><RefreshCw size={14} /> تجديد</button>
+      <button onClick={() => saveO(o)} disabled={savingId === o.id} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-60">{savingId === o.id ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} حفظ</button>
+    </div>
+  );
+
   const storeOrders = orders.filter((o) => o.source !== "external");
   const externalOrders = orders.filter((o) => o.source === "external");
   const shown = filter ? storeOrders.filter((o) => o.status === filter) : storeOrders;
@@ -146,13 +178,10 @@ export default function AdminSubs() {
                     <label className={lbl}>المدة (يوم)<input type="number" value={o.duration_days ?? ""} onChange={(e) => editO(o.id, { duration_days: e.target.value === "" ? null : Number(e.target.value) })} className={inp} /></label>
                     <label className={lbl}>المدفوع<input type="number" value={o.paid_amount ?? ""} onChange={(e) => editO(o.id, { paid_amount: e.target.value === "" ? null : Number(e.target.value) })} className={inp} /></label>
                     <label className={lbl}>طريقة الدفع<input value={o.payment_method || ""} onChange={(e) => editO(o.id, { payment_method: e.target.value })} className={inp} /></label>
-                    <label className={`${lbl} col-span-2`}>بيانات الحساب المُسلّم (سرّي)<input value={o.credentials || ""} onChange={(e) => editO(o.id, { credentials: e.target.value })} placeholder="إيميل/باسوورد الحساب أو ملاحظة التسليم" className={inp} /></label>
                   </div>
+                  {AccountDetails(o)}
                   <label className={`${lbl} mt-2.5`}>ملاحظات إدارية<textarea value={o.admin_notes || ""} onChange={(e) => editO(o.id, { admin_notes: e.target.value })} rows={2} className={`${inp} resize-y`} /></label>
-                  <div className="flex justify-end gap-2 mt-3">
-                    {o.status === "pending" && <button onClick={() => { editO(o.id, { status: "delivered" }); setTimeout(() => saveO({ ...o, status: "delivered" }), 0); }} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/30"><PackageCheck size={15} /> تسليم وتفعيل</button>}
-                    <button onClick={() => saveO(o)} disabled={savingId === o.id} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-60">{savingId === o.id ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} حفظ</button>
-                  </div>
+                  {ActionRow(o)}
                 </div>
               );
             })}
@@ -255,8 +284,9 @@ export default function AdminSubs() {
                     <label className={lbl}>النهاية<input type="date" value={o.end_date || ""} onChange={(e) => editO(o.id, { end_date: e.target.value })} className={inp} /></label>
                     <label className={lbl}>المبلغ<input type="number" value={o.paid_amount ?? ""} onChange={(e) => editO(o.id, { paid_amount: e.target.value === "" ? null : Number(e.target.value) })} className={inp} /></label>
                   </div>
+                  {AccountDetails(o)}
                   <label className={`${lbl} mt-2.5`}>ملاحظات<input value={o.admin_notes || ""} onChange={(e) => editO(o.id, { admin_notes: e.target.value })} className={inp} /></label>
-                  <div className="flex justify-end mt-3"><button onClick={() => saveO(o)} disabled={savingId === o.id} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-60">{savingId === o.id ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} حفظ</button></div>
+                  {ActionRow(o)}
                 </div>
               );
             })}
