@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export async function GET() {
   const { data, error } = await supabaseAdmin
     .from("sub_products")
-    .select("id, name, slug, tagline, price, currency, duration_days, kind, max_devices, emoji, color, logo_url, delivery_hours")
+    .select("id, name, slug, tagline, price, currency, duration_days, kind, max_devices, emoji, color, logo_url, delivery_hours, plans")
     .eq("active", true)
     .order("sort", { ascending: true })
     .order("created_at", { ascending: true });

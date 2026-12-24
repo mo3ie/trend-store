@@ -5,10 +5,12 @@ import { Loader2, Check, X, ShieldCheck, Clock, Monitor, Sparkles, ArrowRight, M
 import { useAuth } from "@/hooks/useAuth";
 import WalletModal from "@/components/WalletModal";
 
+type Plan = { label: string; days: number; price: number };
 type Product = {
   id: string; name: string; tagline: string | null; price: number | null; currency: string | null;
   duration_days: number | null; kind: string | null; max_devices: number | null;
   emoji: string | null; color: string | null; logo_url: string | null; delivery_hours: number | null;
+  plans: Plan[] | null;
 };
 
 export default function SubsStore() {
@@ -22,6 +24,7 @@ export default function SubsStore() {
   const [err, setErr] = useState("");
   const [balance, setBalance] = useState<number | null>(null);
   const [topup, setTopup] = useState<number | null>(null); // amount to top up, opens WalletModal
+  const [planIdx, setPlanIdx] = useState(0);
 
   useEffect(() => {
     fetch("/api/subs/catalog").then((r) => r.json()).then((d) => setItems(Array.isArray(d.items) ? d.items : [])).finally(() => setLoading(false));
@@ -30,8 +33,13 @@ export default function SubsStore() {
   const loadBalance = () => { if (user) fetch("/api/wallet").then((r) => r.json()).then((d) => setBalance(Number(d.balance) || 0)).catch(() => {}); };
   useEffect(() => { loadBalance(); }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const open = (p: Product) => { setPick(p); setForm({ name: "", contact: "", contact_type: "whatsapp" }); setDone(false); setErr(""); };
+  const open = (p: Product) => { setPick(p); setPlanIdx(0); setForm({ name: "", contact: "", contact_type: "whatsapp" }); setDone(false); setErr(""); };
   const close = () => { setPick(null); setDone(false); };
+
+  // price/duration for a product's currently selected plan (or its base price)
+  const planOf = (p: Product | null) => (p && p.plans && p.plans.length ? p.plans[Math.min(planIdx, p.plans.length - 1)] : null);
+  const priceOf = (p: Product | null) => { const pl = planOf(p); return pl ? pl.price : p?.price ?? null; };
+  const fromPrice = (p: Product) => (p.plans && p.plans.length ? Math.min(...p.plans.map((x) => x.price)) : p.price);
 
   const pay = async () => {
     if (!pick) return;
@@ -40,13 +48,13 @@ export default function SubsStore() {
     setBusy(true); setErr("");
     const r = await fetch("/api/subs/pay", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ product_id: pick.id, ...form }),
+      body: JSON.stringify({ product_id: pick.id, plan_index: planIdx, ...form }),
     });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (r.ok) { setDone(true); if (d.balance != null) setBalance(Number(d.balance)); return; }
     if (r.status === 401) { window.location.href = `/login?next=/subs`; return; }
-    if (r.status === 402) { if (d.balance != null) setBalance(Number(d.balance)); setTopup(Math.max(Number(d.short) || (pick.price || 0), 10)); return; }
+    if (r.status === 402) { if (d.balance != null) setBalance(Number(d.balance)); setTopup(Math.max(Number(d.short) || (priceOf(pick) || 0), 10)); return; }
     setErr(d.error || "تعذّر الدفع");
   };
 
@@ -84,10 +92,10 @@ export default function SubsStore() {
                 {p.kind === "shared" && <span className="ds-chip">حساب مشترك</span>}
                 {p.kind === "private" && <span className="ds-chip">حساب خاص</span>}
                 {p.max_devices ? <span className="ds-chip"><Monitor size={12} /> {p.max_devices} أجهزة</span> : null}
-                {p.duration_days ? <span className="ds-chip">{p.duration_days} يوم</span> : null}
+                {p.plans && p.plans.length ? <span className="ds-chip">{p.plans.length} باقات</span> : p.duration_days ? <span className="ds-chip">{p.duration_days} يوم</span> : null}
               </div>
               <div className="ds-foot">
-                <div className="ds-price">{p.price != null ? <><b>{p.price}</b> <small>{p.currency || "د.ل"}</small></> : <small>اسأل عن السعر</small>}</div>
+                <div className="ds-price">{fromPrice(p) != null ? <>{p.plans && p.plans.length ? <small className="ds-from">من </small> : null}<b>{fromPrice(p)}</b> <small>{p.currency || "د.ل"}</small></> : <small>اسأل عن السعر</small>}</div>
                 <button onClick={() => open(p)}>اشترِ الآن</button>
               </div>
             </div>
@@ -121,8 +129,17 @@ export default function SubsStore() {
               <>
                 <div className="ds-sheet-h">
                   <span className="ds-logo sm">{pick.logo_url ? <img src={pick.logo_url} alt="" /> : (pick.emoji || "✨")}</span>
-                  <div><h3>{pick.name}</h3>{pick.price != null && <span className="ds-sheet-price">{pick.price} {pick.currency || "د.ل"}{pick.duration_days ? ` / ${pick.duration_days} يوم` : ""}</span>}</div>
+                  <div><h3>{pick.name}</h3>{priceOf(pick) != null && <span className="ds-sheet-price">{priceOf(pick)} {pick.currency || "د.ل"}{(planOf(pick)?.days ?? pick.duration_days) ? ` / ${planOf(pick)?.days ?? pick.duration_days} يوم` : ""}</span>}</div>
                 </div>
+                {pick.plans && pick.plans.length > 0 && (
+                  <div className="ds-plans">
+                    {pick.plans.map((pl, i) => (
+                      <button key={i} className={i === planIdx ? "on" : ""} onClick={() => setPlanIdx(i)}>
+                        <b>{pl.label}</b><span>{pl.price} {pick.currency || "د.ل"}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <label className="ds-f"><span>الاسم</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="اسمك الكامل" /></label>
                 <div className="ds-seg">
                   <button className={form.contact_type === "whatsapp" ? "on" : ""} onClick={() => setForm({ ...form, contact_type: "whatsapp" })}><MessageCircle size={14} /> واتساب</button>
@@ -140,7 +157,7 @@ export default function SubsStore() {
                 )}
                 {err && <p className="ds-err">{err}</p>}
                 <button className="ds-go" disabled={busy} onClick={pay}>
-                  {busy ? <Loader2 size={16} className="spin" /> : !user ? <><Wallet size={16} /> سجّل الدخول وادفع</> : <><Wallet size={16} /> ادفع الآن {pick.price != null ? `• ${pick.price} د.ل` : ""}</>}
+                  {busy ? <Loader2 size={16} className="spin" /> : !user ? <><Wallet size={16} /> سجّل الدخول وادفع</> : <><Wallet size={16} /> ادفع الآن {priceOf(pick) != null ? `• ${priceOf(pick)} د.ل` : ""}</>}
                 </button>
                 <p className="ds-note">دفع فوري بالكامل من محفظتك — نرسل لك الحساب خلال {pick.delivery_hours || 24} ساعة.</p>
               </>
@@ -159,6 +176,12 @@ export default function SubsStore() {
       )}
 
       <style>{`
+.ds-from{color:rgba(255,255,255,.55);font-size:11px;font-weight:700}
+.ds-plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;margin-bottom:14px}
+.ds-plans button{display:flex;flex-direction:column;align-items:center;gap:2px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:9px 6px;cursor:pointer;color:#fff}
+.ds-plans button b{font-size:13px;font-weight:800}.ds-plans button span{font-size:12px;color:rgba(255,255,255,.6)}
+.ds-plans button.on{background:color-mix(in srgb,var(--c) 28%,transparent);border-color:var(--c)}
+.ds-plans button.on span{color:#fff}
 .ds-bal{display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(124,58,237,.12);border:1px solid rgba(168,140,255,.25);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:13.5px}
 .ds-bal span{display:inline-flex;align-items:center;gap:6px;color:rgba(255,255,255,.75);font-weight:700}
 .ds-bal b{font-size:15px;color:#d9ccff}

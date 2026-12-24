@@ -4,7 +4,7 @@ import { getAuthUser, isAdmin } from "@/lib/authUser";
 
 export const runtime = "nodejs";
 
-const FIELDS = ["name", "slug", "tagline", "price", "currency", "duration_days", "kind", "max_devices", "emoji", "color", "logo_url", "delivery_hours", "active", "sort", "notes"] as const;
+const FIELDS = ["name", "slug", "tagline", "price", "currency", "duration_days", "kind", "max_devices", "emoji", "color", "logo_url", "delivery_hours", "active", "sort", "notes", "plans"] as const;
 
 async function requireAdmin(): Promise<boolean> {
   const user = await getAuthUser().catch(() => null);

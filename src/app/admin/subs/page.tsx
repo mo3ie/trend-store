@@ -10,11 +10,12 @@ type Order = {
   credentials: string | null; admin_notes: string | null; created_at: string; customer_user_id: string | null;
   source: string | null;
 };
+type Plan = { label: string; days: number; price: number };
 type Product = {
   id: string; name: string; slug: string | null; tagline: string | null; price: number | null; currency: string | null;
   duration_days: number | null; kind: string | null; max_devices: number | null; emoji: string | null;
   color: string | null; active: boolean | null; sort: number | null; notes: string | null; delivery_hours: number | null;
-  logo_url: string | null;
+  logo_url: string | null; plans: Plan[] | null;
 };
 
 const STATUS: Record<string, { t: string; c: string }> = {
@@ -73,6 +74,10 @@ export default function AdminSubs() {
   };
   const addP = async () => { await fetch("/api/admin/subs/products", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "اشتراك جديد", active: false }) }); load(); };
   const delP = async (id: string) => { if (!confirm("حذف هذا المنتج من الكتالوج؟")) return; await fetch(`/api/admin/subs/products?id=${id}`, { method: "DELETE" }); load(); };
+  const setPlans = (p: Product, plans: Plan[]) => editP(p.id, { plans });
+  const addPlan = (p: Product) => setPlans(p, [...(p.plans || []), { label: "", days: 30, price: 0 }]);
+  const editPlan = (p: Product, i: number, patch: Partial<Plan>) => setPlans(p, (p.plans || []).map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const delPlan = (p: Product, i: number) => setPlans(p, (p.plans || []).filter((_, j) => j !== i));
 
   const runCheck = async () => { const r = await fetch("/api/admin/subs/check", { method: "POST" }); const d = await r.json().catch(() => ({})); flash(r.ok ? (d.count ? `أُرسلت ${d.count} تذكير 🔔` : "لا تذكيرات مستحقّة اليوم ✅") : "فشل الفحص"); };
 
@@ -186,6 +191,23 @@ export default function AdminSubs() {
                   <label className={lbl}>الترتيب<input type="number" value={p.sort ?? ""} onChange={(e) => editP(p.id, { sort: e.target.value === "" ? null : Number(e.target.value) })} className={inp} /></label>
                 </div>
                 <label className={`${lbl} mt-2.5`}>الوصف المختصر<input value={p.tagline || ""} onChange={(e) => editP(p.id, { tagline: e.target.value })} className={inp} /></label>
+                <div className="mt-3 rounded-xl border border-purple-500/15 bg-black/10 p-2.5">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold text-[var(--muted)]">باقات المدة (شهر / 3 شهور / سنة…)</span>
+                    <button onClick={() => addPlan(p)} className="text-[11px] flex items-center gap-1 px-2 py-1 rounded-lg bg-purple-600/20 text-purple-200 border border-purple-500/30"><Plus size={12} /> باقة</button>
+                  </div>
+                  {(p.plans || []).length === 0 && <p className="text-[11px] text-[var(--muted-2)]">بدون باقات — يُستعمل السعر والمدة أعلاه. أضف باقات لأسعار متعددة.</p>}
+                  <div className="space-y-1.5">
+                    {(p.plans || []).map((pl, i) => (
+                      <div key={i} className="flex items-center gap-1.5">
+                        <input value={pl.label} onChange={(e) => editPlan(p, i, { label: e.target.value })} placeholder="الاسم (شهر)" className={inp + " flex-1"} />
+                        <input type="number" value={pl.days} onChange={(e) => editPlan(p, i, { days: Number(e.target.value) })} placeholder="أيام" className={inp + " w-16"} />
+                        <input type="number" value={pl.price} onChange={(e) => editPlan(p, i, { price: Number(e.target.value) })} placeholder="السعر" className={inp + " w-20"} />
+                        <button onClick={() => delPlan(p, i)} className="text-[var(--muted-2)] hover:text-red-400 p-1"><Trash2 size={14} /></button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
                 <div className="flex items-center justify-between mt-3">
                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!p.active} onChange={(e) => editP(p.id, { active: e.target.checked })} /> ظاهر للزبائن</label>
                   <button onClick={() => saveP(p)} disabled={savingId === p.id} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-60">{savingId === p.id ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} حفظ</button>

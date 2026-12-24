@@ -29,9 +29,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "البريد غير صحيح" }, { status: 400 });
 
   const { data: prod } = await supabaseAdmin
-    .from("sub_products").select("id, name, price, duration_days, active, delivery_hours").eq("id", productId).single();
+    .from("sub_products").select("id, name, price, duration_days, active, delivery_hours, plans").eq("id", productId).single();
   if (!prod || !prod.active) return NextResponse.json({ error: "هذا الاشتراك غير متاح حالياً" }, { status: 404 });
-  const price = Number(prod.price);
+
+  // Price/duration come from the chosen plan when the product has plans; never trust the client's price.
+  let price = Number(prod.price);
+  let duration = prod.duration_days;
+  let planLabel = "";
+  const plans = Array.isArray(prod.plans) ? prod.plans : [];
+  if (plans.length) {
+    const i = Number(body.plan_index);
+    const plan = plans[Number.isInteger(i) && i >= 0 && i < plans.length ? i : 0];
+    price = Number(plan?.price);
+    duration = Number(plan?.days) || prod.duration_days;
+    planLabel = String(plan?.label || "");
+  }
   if (!(price > 0)) return NextResponse.json({ error: "سعر هذا الاشتراك غير محدّد — تواصل معنا" }, { status: 400 });
 
   // Pre-check for a friendly shortfall message (the debit itself is the real guard).
@@ -44,7 +56,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "رصيد المحفظة لا يكفي", code: "INSUFFICIENT", balance: bal, needed: price, short: Math.max(0, price - bal) }, { status: 402 });
 
   const { data: order, error } = await supabaseAdmin.from("sub_orders").insert({
-    product_id: prod.id, product_name: prod.name, price, duration_days: prod.duration_days,
+    product_id: prod.id, product_name: planLabel ? `${prod.name} • ${planLabel}` : prod.name, price, duration_days: duration,
     customer_user_id: user.id, customer_name: name.slice(0, 120), contact: contact.slice(0, 160),
     contact_type: contactType, status: "paid", paid_amount: price, payment_method: "wallet",
   }).select("id").single();
