@@ -1,18 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Save, Trash2, Plus, BellRing, PackageCheck, Users } from "lucide-react";
+import { Loader2, Save, Trash2, Plus, BellRing, PackageCheck, Users, Globe, ImagePlus } from "lucide-react";
 
 type Order = {
   id: string; product_name: string | null; price: number | null; customer_name: string; contact: string;
   contact_type: string | null; pay_pref: string | null; status: string; paid_amount: number | null;
   payment_method: string | null; start_date: string | null; end_date: string | null; duration_days: number | null;
   credentials: string | null; admin_notes: string | null; created_at: string; customer_user_id: string | null;
+  source: string | null;
 };
 type Product = {
   id: string; name: string; slug: string | null; tagline: string | null; price: number | null; currency: string | null;
   duration_days: number | null; kind: string | null; max_devices: number | null; emoji: string | null;
   color: string | null; active: boolean | null; sort: number | null; notes: string | null; delivery_hours: number | null;
+  logo_url: string | null;
 };
 
 const STATUS: Record<string, { t: string; c: string }> = {
@@ -32,13 +34,16 @@ const daysLeft = (end: string | null): number | null => {
 };
 
 export default function AdminSubs() {
-  const [tab, setTab] = useState<"orders" | "catalog">("orders");
+  const [tab, setTab] = useState<"orders" | "catalog" | "external">("orders");
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [filter, setFilter] = useState("");
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const EXT0 = { customer_name: "", product_name: "", contact: "", contact_type: "whatsapp", start_date: "", duration_days: 30, paid_amount: "", payment_method: "", admin_notes: "" };
+  const [ext, setExt] = useState(EXT0);
 
   const load = async () => {
     setLoading(true);
@@ -71,9 +76,25 @@ export default function AdminSubs() {
 
   const runCheck = async () => { const r = await fetch("/api/admin/subs/check", { method: "POST" }); const d = await r.json().catch(() => ({})); flash(r.ok ? (d.count ? `أُرسلت ${d.count} تذكير 🔔` : "لا تذكيرات مستحقّة اليوم ✅") : "فشل الفحص"); };
 
+  const addExternal = async () => {
+    if (!ext.customer_name.trim() || !ext.product_name.trim()) { flash("اكتب اسم الزبون واسم الاشتراك"); return; }
+    const r = await fetch("/api/admin/subs/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ext) });
+    if (r.ok) { flash("أُضيف الاشتراك الخارجي ✅"); setExt(EXT0); load(); } else flash("فشل الإضافة");
+  };
+  const uploadLogo = async (p: Product, file: File) => {
+    setUploadingId(p.id);
+    const fd = new FormData(); fd.append("file", file);
+    const r = await fetch("/api/upload", { method: "POST", body: fd });
+    const d = await r.json().catch(() => ({}));
+    setUploadingId(null);
+    if (r.ok && d.url) { editP(p.id, { logo_url: d.url }); flash("رُفعت الصورة — اضغط حفظ لتثبيتها"); } else flash("فشل رفع الصورة");
+  };
+
   const inp = "bg-black/20 border border-purple-500/20 rounded-lg px-2 py-1.5 outline-none focus:border-purple-500/50 text-sm w-full min-w-0";
   const lbl = "flex flex-col gap-1 text-xs text-[var(--muted-2)]";
-  const shown = filter ? orders.filter((o) => o.status === filter) : orders;
+  const storeOrders = orders.filter((o) => o.source !== "external");
+  const externalOrders = orders.filter((o) => o.source === "external");
+  const shown = filter ? storeOrders.filter((o) => o.status === filter) : storeOrders;
 
   return (
     <div className="p-4 md:p-8 max-w-5xl mx-auto">
@@ -88,7 +109,8 @@ export default function AdminSubs() {
       {msg && <div className="mb-3 text-sm font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-2">{msg}</div>}
 
       <div className="flex gap-2 mb-4">
-        <button onClick={() => setTab("orders")} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === "orders" ? "bg-purple-600 text-white" : "bg-white/5 text-[var(--muted)]"}`}>الطلبات ({orders.length})</button>
+        <button onClick={() => setTab("orders")} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === "orders" ? "bg-purple-600 text-white" : "bg-white/5 text-[var(--muted)]"}`}>الطلبات ({storeOrders.length})</button>
+        <button onClick={() => setTab("external")} className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-1.5 ${tab === "external" ? "bg-purple-600 text-white" : "bg-white/5 text-[var(--muted)]"}`}><Globe size={14} /> خارجية ({externalOrders.length})</button>
         <button onClick={() => setTab("catalog")} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === "catalog" ? "bg-purple-600 text-white" : "bg-white/5 text-[var(--muted)]"}`}>الكتالوج ({products.length})</button>
       </div>
 
@@ -132,7 +154,7 @@ export default function AdminSubs() {
             {shown.length === 0 && <p className="text-center text-[var(--muted)] py-10">لا توجد طلبات.</p>}
           </div>
         </>
-      ) : (
+      ) : tab === "catalog" ? (
         <>
           <div className="flex justify-end mb-3"><button onClick={addP} className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-bold bg-purple-600/20 text-purple-200 border border-purple-500/30 hover:bg-purple-600/30"><Plus size={16} /> إضافة اشتراك</button></div>
           <div className="space-y-3">
@@ -140,11 +162,18 @@ export default function AdminSubs() {
               <div key={p.id} className={`rounded-2xl border p-4 ${p.active ? "border-purple-500/20 bg-white/[0.03]" : "border-white/10 bg-white/[0.01] opacity-80"}`}>
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <div className="flex items-center gap-2">
-                    <span className="text-2xl">{p.emoji || "✨"}</span>
+                    <label className="relative w-11 h-11 rounded-xl grid place-items-center cursor-pointer overflow-hidden border border-purple-500/30 bg-black/20 shrink-0" title="اختر صورة الشعار">
+                      {uploadingId === p.id ? <Loader2 size={16} className="animate-spin" /> : p.logo_url ? <img src={p.logo_url} alt="" className="w-full h-full object-contain" /> : <span className="text-2xl">{p.emoji || "✨"}</span>}
+                      <span className="absolute inset-x-0 bottom-0 bg-purple-600/80 text-[9px] text-center text-white py-0.5 flex items-center justify-center gap-0.5"><ImagePlus size={9} /> صورة</span>
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadLogo(p, f); e.target.value = ""; }} />
+                    </label>
                     <input value={p.name} onChange={(e) => editP(p.id, { name: e.target.value })} className="bg-transparent text-base font-black border-b border-transparent focus:border-purple-500/50 outline-none" />
                     {!p.active && <span className="text-[10px] px-2 py-0.5 rounded-full bg-gray-500/20 text-gray-300">مخفي</span>}
                   </div>
-                  <button onClick={() => delP(p.id)} className="text-[var(--muted-2)] hover:text-red-400 p-1"><Trash2 size={16} /></button>
+                  <div className="flex items-center gap-1">
+                    {p.logo_url && <button onClick={() => editP(p.id, { logo_url: null })} className="text-[var(--muted-2)] hover:text-amber-400 text-[11px] px-1" title="إزالة الصورة (استخدم الإيموجي)">إزالة الصورة</button>}
+                    <button onClick={() => delP(p.id)} className="text-[var(--muted-2)] hover:text-red-400 p-1"><Trash2 size={16} /></button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
                   <label className={lbl}>السعر<input type="number" value={p.price ?? ""} onChange={(e) => editP(p.id, { price: e.target.value === "" ? null : Number(e.target.value) })} className={inp} /></label>
@@ -163,6 +192,53 @@ export default function AdminSubs() {
                 </div>
               </div>
             ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="rounded-2xl border border-purple-500/20 bg-white/[0.03] p-4 mb-4">
+            <h3 className="font-black text-sm mb-1 flex items-center gap-2"><Plus size={16} className="text-purple-400" /> إضافة اشتراك خارجي</h3>
+            <p className="text-xs text-[var(--muted)] mb-3">زبائن اشتركوا عن طريق الواتساب أو خارج الموقع — نتابعهم ونذكّرك قبل انتهاء اشتراكهم.</p>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+              <label className={lbl}>اسم الزبون<input value={ext.customer_name} onChange={(e) => setExt({ ...ext, customer_name: e.target.value })} className={inp} placeholder="مثال: أحمد" /></label>
+              <label className={lbl}>الاشتراك<input value={ext.product_name} onChange={(e) => setExt({ ...ext, product_name: e.target.value })} className={inp} placeholder="مثال: Netflix" /></label>
+              <label className={lbl}>التواصل<input value={ext.contact} onChange={(e) => setExt({ ...ext, contact: e.target.value })} className={inp} placeholder="رقم واتساب / بريد" /></label>
+              <label className={lbl}>النوع<select value={ext.contact_type} onChange={(e) => setExt({ ...ext, contact_type: e.target.value })} className={inp}><option value="whatsapp">واتساب</option><option value="email">بريد</option></select></label>
+              <label className={lbl}>تاريخ البداية<input type="date" value={ext.start_date} onChange={(e) => setExt({ ...ext, start_date: e.target.value })} className={inp} /></label>
+              <label className={lbl}>المدة (يوم)<input type="number" value={ext.duration_days} onChange={(e) => setExt({ ...ext, duration_days: Number(e.target.value) })} className={inp} /></label>
+              <label className={lbl}>المبلغ المدفوع<input type="number" value={ext.paid_amount} onChange={(e) => setExt({ ...ext, paid_amount: e.target.value })} className={inp} /></label>
+              <label className={lbl}>طريقة الدفع<input value={ext.payment_method} onChange={(e) => setExt({ ...ext, payment_method: e.target.value })} className={inp} /></label>
+            </div>
+            <label className={`${lbl} mt-2.5`}>ملاحظات<input value={ext.admin_notes} onChange={(e) => setExt({ ...ext, admin_notes: e.target.value })} className={inp} /></label>
+            <div className="flex justify-end mt-3"><button onClick={addExternal} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-purple-600 text-white hover:bg-purple-500"><Plus size={15} /> إضافة ومتابعة</button></div>
+          </div>
+          <div className="space-y-3">
+            {externalOrders.map((o) => {
+              const left = daysLeft(o.end_date);
+              return (
+                <div key={o.id} className="rounded-2xl border border-purple-500/20 bg-white/[0.03] p-4">
+                  <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-200 flex items-center gap-1"><Globe size={11} /> خارجي</span>
+                      <span className="font-black text-base">{o.product_name}</span>
+                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${STATUS[o.status]?.c || "bg-white/10"}`}>{STATUS[o.status]?.t || o.status}</span>
+                      {left !== null && o.status !== "stopped" && o.status !== "cancelled" && <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${left < 0 ? "bg-red-500/20 text-red-300" : left <= 3 ? "bg-orange-500/20 text-orange-300" : "bg-emerald-500/15 text-emerald-300"}`}>{left < 0 ? `منتهٍ منذ ${-left}ي` : `باقي ${left}ي`}</span>}
+                    </div>
+                    <button onClick={() => delO(o.id)} className="text-[var(--muted-2)] hover:text-red-400 p-1"><Trash2 size={16} /></button>
+                  </div>
+                  <div className="text-sm mb-3"><b>{o.customer_name}</b> — <span className="text-[var(--muted)]">{o.contact_type === "email" ? "📧" : "📱"} {o.contact}</span></div>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                    <label className={lbl}>الحالة<select value={o.status} onChange={(e) => editO(o.id, { status: e.target.value })} className={inp}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.t}</option>)}</select></label>
+                    <label className={lbl}>البداية<input type="date" value={o.start_date || ""} onChange={(e) => editO(o.id, { start_date: e.target.value })} className={inp} /></label>
+                    <label className={lbl}>النهاية<input type="date" value={o.end_date || ""} onChange={(e) => editO(o.id, { end_date: e.target.value })} className={inp} /></label>
+                    <label className={lbl}>المبلغ<input type="number" value={o.paid_amount ?? ""} onChange={(e) => editO(o.id, { paid_amount: e.target.value === "" ? null : Number(e.target.value) })} className={inp} /></label>
+                  </div>
+                  <label className={`${lbl} mt-2.5`}>ملاحظات<input value={o.admin_notes || ""} onChange={(e) => editO(o.id, { admin_notes: e.target.value })} className={inp} /></label>
+                  <div className="flex justify-end mt-3"><button onClick={() => saveO(o)} disabled={savingId === o.id} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-60">{savingId === o.id ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} حفظ</button></div>
+                </div>
+              );
+            })}
+            {externalOrders.length === 0 && <p className="text-center text-[var(--muted)] py-10">لا توجد اشتراكات خارجية بعد — أضف أول واحد من الأعلى.</p>}
           </div>
         </>
       )}

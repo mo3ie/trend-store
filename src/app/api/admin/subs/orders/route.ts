@@ -33,6 +33,35 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ items: data || [] });
 }
 
+// Create an EXTERNAL subscription — a customer who subscribed off-site (e.g. via WhatsApp)
+// that we only track for renewal reminders. No wallet, no catalog product required.
+export async function POST(req: NextRequest) {
+  if (!(await requireAdmin())) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  const body = await req.json().catch(() => ({}));
+  const name = String(body.customer_name || "").trim();
+  const service = String(body.product_name || "").trim();
+  if (!name) return NextResponse.json({ error: "اسم الزبون مطلوب" }, { status: 400 });
+  if (!service) return NextResponse.json({ error: "اسم الاشتراك مطلوب" }, { status: 400 });
+
+  const start = String(body.start_date || "").trim() || todayIso();
+  const dur = Number(body.duration_days) || 30;
+  const end = String(body.end_date || "").trim() || addDays(start, dur);
+
+  const { data, error } = await supabaseAdmin.from("sub_orders").insert({
+    source: "external", status: "active",
+    customer_name: name.slice(0, 120), product_name: service.slice(0, 120),
+    contact: String(body.contact || "").slice(0, 160) || "—",
+    contact_type: body.contact_type === "email" ? "email" : "whatsapp",
+    start_date: start, end_date: end, duration_days: dur,
+    paid_amount: body.paid_amount === "" || body.paid_amount == null ? null : Number(body.paid_amount),
+    payment_method: String(body.payment_method || "").trim() || null,
+    credentials: String(body.credentials || "").trim() || null,
+    admin_notes: String(body.admin_notes || "").trim() || null,
+  }).select().single();
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ item: data });
+}
+
 export async function PATCH(req: NextRequest) {
   if (!(await requireAdmin())) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const body = await req.json().catch(() => ({}));
