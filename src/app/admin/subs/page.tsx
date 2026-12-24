@@ -44,7 +44,8 @@ export default function AdminSubs() {
   const [msg, setMsg] = useState("");
   const [filter, setFilter] = useState("");
   const [uploadingId, setUploadingId] = useState<string | null>(null);
-  const EXT0 = { customer_name: "", product_name: "", contact: "", contact_type: "whatsapp", start_date: "", duration_days: 30, paid_amount: "", payment_method: "", admin_notes: "" };
+  const [adding, setAdding] = useState(false);
+  const EXT0 = { customer_name: "", product_name: "", contact: "", contact_type: "whatsapp", start_date: "", duration_days: 30, paid_amount: "", payment_method: "", account_email: "", account_password: "", profile_name: "", profile_pin: "", admin_notes: "" };
   const [ext, setExt] = useState(EXT0);
 
   const load = async () => {
@@ -86,9 +87,13 @@ export default function AdminSubs() {
   const runCheck = async () => { const r = await fetch("/api/admin/subs/check", { method: "POST" }); const d = await r.json().catch(() => ({})); flash(r.ok ? (d.count ? `أُرسلت ${d.count} تذكير 🔔` : "لا تذكيرات مستحقّة اليوم ✅") : "فشل الفحص"); };
 
   const addExternal = async () => {
+    if (adding) return; // guard against double-click creating duplicates
     if (!ext.customer_name.trim() || !ext.product_name.trim()) { flash("اكتب اسم الزبون واسم الاشتراك"); return; }
-    const r = await fetch("/api/admin/subs/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ext) });
-    if (r.ok) { flash("أُضيف الاشتراك الخارجي ✅"); setExt(EXT0); load(); } else flash("فشل الإضافة");
+    setAdding(true);
+    try {
+      const r = await fetch("/api/admin/subs/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ext) });
+      if (r.ok) { flash("أُضيف الاشتراك الخارجي ✅"); setExt(EXT0); load(); } else flash("فشل الإضافة");
+    } finally { setAdding(false); }
   };
   const uploadLogo = async (p: Product, file: File) => {
     setUploadingId(p.id);
@@ -259,9 +264,13 @@ export default function AdminSubs() {
               <label className={lbl}>المدة (يوم)<input type="number" value={ext.duration_days} onChange={(e) => setExt({ ...ext, duration_days: Number(e.target.value) })} className={inp} /></label>
               <label className={lbl}>المبلغ المدفوع<input type="number" value={ext.paid_amount} onChange={(e) => setExt({ ...ext, paid_amount: e.target.value })} className={inp} /></label>
               <label className={lbl}>طريقة الدفع<input value={ext.payment_method} onChange={(e) => setExt({ ...ext, payment_method: e.target.value })} className={inp} /></label>
+              <label className={lbl}>بريد الحساب<input value={ext.account_email} onChange={(e) => setExt({ ...ext, account_email: e.target.value })} className={inp} dir="ltr" placeholder="account@mail.com" /></label>
+              <label className={lbl}>كلمة سر البريد<input value={ext.account_password} onChange={(e) => setExt({ ...ext, account_password: e.target.value })} className={inp} dir="ltr" /></label>
+              <label className={lbl}>البروفايل / الشاشة<input value={ext.profile_name} onChange={(e) => setExt({ ...ext, profile_name: e.target.value })} className={inp} /></label>
+              <label className={lbl}>رمز البروفايل (PIN)<input value={ext.profile_pin} onChange={(e) => setExt({ ...ext, profile_pin: e.target.value })} className={inp} dir="ltr" /></label>
             </div>
             <label className={`${lbl} mt-2.5`}>ملاحظات<input value={ext.admin_notes} onChange={(e) => setExt({ ...ext, admin_notes: e.target.value })} className={inp} /></label>
-            <div className="flex justify-end mt-3"><button onClick={addExternal} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-purple-600 text-white hover:bg-purple-500"><Plus size={15} /> إضافة ومتابعة</button></div>
+            <div className="flex justify-end mt-3"><button onClick={addExternal} disabled={adding} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-60">{adding ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} إضافة ومتابعة</button></div>
           </div>
           <div className="space-y-3">
             {externalOrders.map((o) => {

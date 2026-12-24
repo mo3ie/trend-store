@@ -48,6 +48,13 @@ export async function POST(req: NextRequest) {
   const dur = Number(body.duration_days) || 30;
   const end = String(body.end_date || "").trim() || addDays(start, dur);
 
+  // Dedupe: ignore an identical external add fired again within ~20s (double-click / retry).
+  const since = new Date(Date.now() - 20_000).toISOString();
+  const { data: dup } = await supabaseAdmin.from("sub_orders").select("id")
+    .eq("source", "external").eq("customer_name", name.slice(0, 120)).eq("product_name", service.slice(0, 120))
+    .gte("created_at", since).limit(1).maybeSingle();
+  if (dup) return NextResponse.json({ item: dup, deduped: true });
+
   const { data, error } = await supabaseAdmin.from("sub_orders").insert({
     source: "external", status: "active",
     customer_name: name.slice(0, 120), product_name: service.slice(0, 120),
@@ -58,6 +65,10 @@ export async function POST(req: NextRequest) {
     payment_method: String(body.payment_method || "").trim() || null,
     credentials: String(body.credentials || "").trim() || null,
     admin_notes: String(body.admin_notes || "").trim() || null,
+    account_email: String(body.account_email || "").trim() || null,
+    account_password: String(body.account_password || "").trim() || null,
+    profile_name: String(body.profile_name || "").trim() || null,
+    profile_pin: String(body.profile_pin || "").trim() || null,
   }).select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ item: data });

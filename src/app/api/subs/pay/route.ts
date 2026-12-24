@@ -66,10 +66,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "تعذّر إنشاء الطلب — رجّعنا المبلغ لمحفظتك", code: "REFUNDED" }, { status: 500 });
   }
 
-  await supabaseAdmin.from("wallet_transactions").insert({
-    user_id: user.id, amount: price, type: "debit", method: "subscription", status: "completed",
-    note: `اشتراك ${prod.name}`,
-  }).catch(() => {});
+  // The ledger line is advisory — the order is already placed and paid, so a failure here
+  // must not fail the request. A Supabase query builder is thenable but not a Promise, so
+  // it has no .catch(); await it and discard the returned error instead.
+  try {
+    await supabaseAdmin.from("wallet_transactions").insert({
+      user_id: user.id, amount: price, type: "debit", method: "subscription", status: "completed",
+      note: `اشتراك ${prod.name}`,
+    });
+  } catch { /* ignored on purpose */ }
 
   notifyAdmins({
     type: "warning", important: true, link: "/admin/subs",

@@ -57,9 +57,20 @@ export interface StoreTokensInput {
   refreshExpiresAt?: Date | null;
 }
 
+/** Backoff between attempts to persist a credential row, in milliseconds. */
+const STORE_RETRY_DELAYS_MS = [150, 400, 900];
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 /**
  * Upserts the credential row for an account (one row per account).
  * Throws when TOKEN_ENCRYPTION_KEY is absent — we never downgrade to plaintext storage.
+ *
+ * The write is retried, and that is not belt-and-braces: since TikTok's 2027-01-31
+ * refresh-token rotation, a successful refresh INVALIDATES the refresh token we hold in
+ * the database. From that moment the only copy of the usable refresh token is the one in
+ * this call's arguments — losing it to a transient network blip costs the merchant a
+ * manual re-link. Retrying costs a few hundred milliseconds inside a lock we already own.
  */
 export async function storeTikTokTokens(input: StoreTokensInput): Promise<void> {
   assertServer();
@@ -67,21 +78,39 @@ export async function storeTikTokTokens(input: StoreTokensInput): Promise<void> 
     throw new Error("token_encryption_unconfigured");
   }
 
-  const { error } = await supabaseAdmin.from("tiktok_tokens").upsert(
-    {
-      account_id: input.accountId,
-      access_token: encryptSecret(input.accessToken),
-      refresh_token: input.refreshToken ? encryptSecret(input.refreshToken) : null,
-      access_expires_at: input.accessExpiresAt?.toISOString() ?? null,
-      refresh_expires_at: input.refreshExpiresAt?.toISOString() ?? null,
-      status: "active",
-      last_refreshed_at: new Date().toISOString(),
-      refresh_lock_at: null,
-    },
-    { onConflict: "account_id" },
-  );
-  // The error message from PostgREST can echo row values — log a fixed string instead.
-  if (error) throw new Error("tiktok_token_store_failed");
+  // Encrypt once: each call derives a fresh IV, so re-encrypting per attempt would only
+  // burn entropy and CPU for an identical plaintext.
+  const row = {
+    account_id: input.accountId,
+    access_token: encryptSecret(input.accessToken),
+    refresh_token: input.refreshToken ? encryptSecret(input.refreshToken) : null,
+    access_expires_at: input.accessExpiresAt?.toISOString() ?? null,
+    refresh_expires_at: input.refreshExpiresAt?.toISOString() ?? null,
+    status: "active",
+    last_refreshed_at: new Date().toISOString(),
+    refresh_lock_at: null,
+  };
+
+  for (let attempt = 0; ; attempt++) {
+    // A thrown transport error and a returned PostgREST error are the same failure here,
+    // so both feed the one retry path.
+    let failed = false;
+    try {
+      const { error } = await supabaseAdmin
+        .from("tiktok_tokens")
+        .upsert(row, { onConflict: "account_id" });
+      failed = !!error;
+    } catch {
+      failed = true;
+    }
+    if (!failed) return;
+
+    if (attempt >= STORE_RETRY_DELAYS_MS.length) {
+      // The error message from PostgREST can echo row values — throw a fixed string.
+      throw new Error("tiktok_token_store_failed");
+    }
+    await sleep(STORE_RETRY_DELAYS_MS[attempt]);
+  }
 }
 
 export interface DecryptedTokens {
@@ -186,16 +215,28 @@ export async function getValidAccessToken(accountId: string): Promise<string | n
 
   try {
     const fresh = await refreshAccessToken(tokens.refreshToken);
-    await storeTikTokTokens({
-      accountId,
-      accessToken: fresh.accessToken,
-      // TikTok returns a new refresh token on renewal; keep the old one if it ever omits it.
-      refreshToken: fresh.refreshToken || tokens.refreshToken,
-      accessExpiresAt: new Date(Date.now() + fresh.expiresIn * 1000),
-      refreshExpiresAt: fresh.refreshExpiresIn
-        ? new Date(Date.now() + fresh.refreshExpiresIn * 1000)
-        : tokens.refreshExpiresAt,
-    });
+    try {
+      await storeTikTokTokens({
+        accountId,
+        accessToken: fresh.accessToken,
+        // TikTok returns a new refresh token on renewal; keep the old one if it ever omits it.
+        refreshToken: fresh.refreshToken || tokens.refreshToken,
+        accessExpiresAt: new Date(Date.now() + fresh.expiresIn * 1000),
+        refreshExpiresAt: fresh.refreshExpiresIn
+          ? new Date(Date.now() + fresh.refreshExpiresIn * 1000)
+          : tokens.refreshExpiresAt,
+      });
+    } catch {
+      // Every retry failed. TikTok has already rotated: the stored refresh token is dead
+      // and the new one cannot be saved, so this account will need re-authorisation. That
+      // is unavoidable now — but the access token in hand is valid for a further 24h, so
+      // return it rather than throwing the work away too. The next refresh attempt will
+      // be rejected by TikTok, which marks the account `expired` and raises the
+      // «أعد الربط» banner through the normal path.
+      console.error(
+        `tiktok_refresh_persist_failed account=${accountId} — rotated refresh token could not be stored; re-authorisation will be required`,
+      );
+    }
     return fresh.accessToken;
   } catch (err) {
     // A rejected refresh token means the user revoked us or it expired: require re-auth
