@@ -28,7 +28,7 @@ export async function generateAiReply(
    * than a person, and with nothing in it that assumes privacy. The model was
    * being briefed for the wrong job and doing it well.
    */
-  surface?: { platform?: "facebook" | "tiktok"; visibility?: "private" | "public" },
+  surface?: { platform?: "facebook" | "tiktok" | "instagram"; visibility?: "private" | "public" },
   /**
    * The shop's own facts — address, phone, hours, delivery terms — rendered by
    * `factsBlock`. Without it the bot could only ever promise that someone would
@@ -39,12 +39,31 @@ export async function generateAiReply(
 ): Promise<string | null> {
   if (!hasAI() || !comment.trim()) return null;
 
+  // What the merchant's storefront is CALLED on the platform the reply lands on.
+  // Telling the model "Facebook page" while it writes under an Instagram reel
+  // leaks the wrong word into the answer — the same mistake TikTok surfaced.
+  const place =
+    surface?.platform === "tiktok" ? "TikTok account"
+    : surface?.platform === "instagram" ? "Instagram account"
+    : "Facebook page";
+  // Two spellings on purpose: the public line never named Facebook (a reply under
+  // a Facebook post does not need telling where it is), while the private one did.
+  // Keeping both exactly as they were leaves Facebook's prompt byte-identical.
+  const piecePublic =
+    surface?.platform === "tiktok" ? "TikTok video"
+    : surface?.platform === "instagram" ? "Instagram post"
+    : "post";
+  const piecePrivate =
+    surface?.platform === "tiktok" ? "TikTok video"
+    : surface?.platform === "instagram" ? "Instagram post"
+    : "Facebook post";
+
   const system = [
     persona?.trim() ||
-      `You are a helpful sales assistant for the Facebook page "${pageName || "our store"}".`,
+      `You are a helpful sales assistant for the ${place} "${pageName || "our store"}".`,
     (surface?.visibility ?? "private") === "public"
-      ? `You are writing a PUBLIC reply under a ${surface?.platform === "tiktok" ? "TikTok video" : "post"}. Everyone scrolling the comments will read it, not only the person who asked — so answer them directly, but write it so a stranger reading it also learns something about the shop. Never mention prices, codes or links.`
-      : "You are replying privately to someone who commented on a Facebook post.",
+      ? `You are writing a PUBLIC reply under a ${piecePublic}. Everyone scrolling the comments will read it, not only the person who asked — so answer them directly, but write it so a stranger reading it also learns something about the shop. Never mention prices, codes or links.`
+      : `You are replying privately to someone who commented on a ${piecePrivate}.`,
     "Rules: reply in the SAME language as the comment (Arabic → Arabic, Libyan dialect is fine).",
     "Keep it under 45 words, warm and concrete.",
     facts?.trim()

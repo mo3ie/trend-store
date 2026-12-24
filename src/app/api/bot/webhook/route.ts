@@ -4,6 +4,7 @@ import { processComment, type CommentEvent } from "@/services/botEngine";
 import { handleMessengerEvent, hasSheinLink, firstSheinLink, sheinCommentReply, getLivePageToken } from "@/services/messengerBot";
 import { handleWhatsappEvent } from "@/services/whatsappBot";
 import { handleOnRoad, isOnRoadNumber, type OnRoadValue } from "@/services/onRoadBot";
+import { processInstagramComment, type IgCommentEvent } from "@/services/instagramEngine";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const maxDuration = 60;
@@ -98,6 +99,42 @@ export async function POST(req: NextRequest) {
     }
     if (waJobs.length) {
       after(async () => { for (const j of waJobs) await handleWhatsappEvent(j.phoneNumberId, j.from, j.text, j.name, j.id, j.buttonId).catch(() => {}); });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  // ── Instagram events (the Instagram bot) ────────────────────────────────────
+  // Same signed callback again. Instagram arrives as object "instagram" with
+  // entry[].id = the Instagram Business account id — NOT a Facebook Page id — and
+  // the comment itself on entry[].changes[] under field "comments".
+  //
+  // Placed before the `page` guard and returning its own ACK, so the Facebook path
+  // below is never entered with an Instagram body and never changes behaviour.
+  if (body.object === "instagram") {
+    const igJobs: IgCommentEvent[] = [];
+    for (const entry of body.entry || []) {
+      for (const change of entry.changes || []) {
+        if (change.field !== "comments") continue;
+        const v = change.value || {};
+        const from = (v.from ?? {}) as { id?: string; username?: string };
+        const media = (v.media ?? {}) as { id?: string };
+        const commentId = String(v.id ?? "");
+        if (!commentId) continue;
+        igJobs.push({
+          igUserId: String(entry.id),
+          commentId,
+          mediaId: String(media.id ?? ""),
+          text: String(v.text ?? ""),
+          fromId: String(from.id ?? ""),
+          fromUsername: String(from.username ?? ""),
+          parentId: v.parent_id ? String(v.parent_id) : null,
+        });
+      }
+    }
+    // Sequential, like the WhatsApp path: two replies to the same media racing
+    // each other is how a bot gets rate-limited into looking broken.
+    if (igJobs.length) {
+      after(async () => { for (const j of igJobs) await processInstagramComment(j); });
     }
     return NextResponse.json({ ok: true });
   }
